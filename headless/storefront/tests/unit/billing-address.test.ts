@@ -135,3 +135,12 @@ test('the buyer billing postal code comes only from the saved billing address', 
   assert.equal(messages.billing_postal_code_missing, 'Enter your billing postal code to pay with Affirm.');
   assert.equal(copy.checkout.billingPostalCode, 'Billing postal code');
 });
+
+test('a stale delivery selection blocks payment until the buyer chooses again', () => {
+  const stale = state({ tax: null, delivery: true });
+  stale.delivery_selection = { delivery_selection_id: 'dsel_unit', status: 'selected', choices: [] } as unknown as CheckoutState['delivery_selection'];
+  stale.session.problems = [{ code: 'delivery_selection_stale', severity: 'error', blocks_completion: true }] as unknown as CheckoutState['session']['problems'];
+  assert.equal(serverBlockers(stale).includes('delivery_selection_missing'), true);
+  stale.session.problems = [];
+  assert.equal(serverBlockers(stale).includes('delivery_selection_missing'), false);
+});

@@ -29,7 +29,7 @@ function fixture(){
   const launches:{body:Record<string,unknown>;key:string|undefined}[]=[],reads:string[]=[],blocked:string[]=[],updates:{id:string;body:Record<string,unknown>;key:string|undefined;authMode:string|undefined}[]=[];
   let failUpdate:Error|undefined;
   const client={
-    orders:{get:async()=>order,createLineItems:async(_id:string,body:{line_items:{type:'variant';variant_id:string;quantity:number}[]})=>{
+    orders:{get:async()=>order,getPaymentAttempt:async()=>order.active_payment_attempt,createLineItems:async(_id:string,body:{line_items:{type:'variant';variant_id:string;quantity:number}[]})=>{
       order.line_items.push(...body.line_items.map(line=>({order_line_item_id:'line_added',...line}) as unknown as Order['line_items'][number]));
       order.version=2;session={...session,status:'invalidated',terminal_reason:'order_mutated'};return order;
     }},

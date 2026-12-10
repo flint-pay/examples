@@ -33,7 +33,7 @@ test('a provider return leaves the durable Stripe fallback untouched until the n
     const order={order_id:'ord_fixture',status:'open',payment_status:'unpaid',version:1,line_items:[],settlement_amounts:{outstanding_money:money},payment_collection:{stripe:{elements:{}}}} as unknown as Order;
     const checkout={checkout_session_id:'cs_fixture',status:'open',is_in_recovery:true};
     const sent:{body:PayOrderRequestInput;key?:string}[]=[];let failRead=false;
-    const client={orders:{get:async()=>{if(failRead){failRead=false;throw new Error('refusal read failed');}return order;},pay:async(_id:string,body:PayOrderRequestInput,options:RequestOptions)=>{
+    const client={orders:{get:async()=>{if(failRead){failRead=false;throw new Error('refusal read failed');}return order;},getPaymentAttempt:async()=>order.active_payment_attempt,pay:async(_id:string,body:PayOrderRequestInput,options:RequestOptions)=>{
       sent.push({body,key:options.idempotencyKey});
       if(sent.length===1){
         order.active_payment_attempt={order_id:order.order_id,order_payment_attempt_id:'attempt_fixture',status:'requires_action',is_resumable:true,pending_actions:[],payment_intents:[]} as unknown as OrderPaymentAttempt;

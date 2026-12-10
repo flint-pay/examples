@@ -1,5 +1,6 @@
 import type {Client,Order,CheckoutSession,DeliveryQuoteChoiceGroupResource,Address,DeliveryPickupAvailabilityLocationResource,DeliveryAddressRequestInput,DeliveryBuyerLocationRequestInput,OrderTaxLocationFullAddressRequestInput,Subscription} from '@flintpay/node';
 import {createHash} from 'node:crypto';
+import {TIP_PERCENTS} from '../../shared/checkout-logic.ts';
 import type {Auth} from './auth.ts';
 import {LocalError,unknownOutcome,appError,condition,sessionEnded} from './errors.ts';
 import {SdkError,errors} from '@flintpay/node';
@@ -70,7 +71,10 @@ export class Checkouts {
   async launch(record:CheckoutRecord,customerId?:string,replaceCurrent=true):Promise<CheckoutRecord>{
     // An order session acts for the order's customer, so only a plan signup names the customer here.
     const common={surface:'headless' as const,page_origin:this.config.appOrigin,buyer_fields:{require_email:true as const},expires_in_seconds:this.config.checkoutTtl,payment_return_url:`${this.config.appOrigin}/checkout/${record.checkout_ref}/return`,external_reference_id:record.checkout_ref} satisfies Partial<CheckoutSessionCreateInput>;
-    const freshInput=record.order_id?{...common,type:'order' as const,order_id:record.order_id,...(replaceCurrent&&record.checkout_session_id?{replace_checkout_session_id:record.checkout_session_id}:{})}:{...common,type:'subscription_plan' as const,subscription_plan_id:record.subscription_plan_id!,...(customerId?{customer_id:customerId}:{})};
+    // Tips are offered on pickup orders. The checkout credential can set only the tips the session offers, and tipping
+    // is off by default, so the session names the presets the page shows instead of inheriting the business's settings.
+    const tip={enabled:true,tip_percent_options:[...TIP_PERCENTS],custom_tip_enabled:true};
+    const freshInput=record.order_id?{...common,type:'order' as const,order_id:record.order_id,tip,...(replaceCurrent&&record.checkout_session_id?{replace_checkout_session_id:record.checkout_session_id}:{})}:{...common,type:'subscription_plan' as const,subscription_plan_id:record.subscription_plan_id!,...(customerId?{customer_id:customerId}:{})};
     const previous=this.store.get<ActionRecord>('SELECT * FROM actions WHERE idempotency_key=?',`session-${record.checkout_ref}-${record.generation}`);
     const input=previous?.body?JSON.parse(previous.body) as typeof freshInput:freshInput;
     const launched=await this.action(record,'session_create',input,key=>this.client.checkoutSessions.create(input,this.auth.merchant(key)),`session-${record.checkout_ref}-${record.generation}`);

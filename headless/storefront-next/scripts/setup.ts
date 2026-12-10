@@ -79,6 +79,24 @@ async function probe<T>(store:Store,name:string,create:(key:string)=>Promise<T>,
     throw error;
   }
 }
+// @flintpay/node 8.0.0-beta.16 and earlier still describe checkout.default_delivery_method_ids, which the API replaced
+// with checkout.default_delivery_methods, and they refuse the new field. Until the SDK carries it, setup reads and writes
+// the settings over HTTP with the same live-mode and sandbox guards as the SDK client.
+export type DefaultDeliveryMethods={mode:'all_active'}|{mode:'listed';delivery_method_ids:string[]};
+type CheckoutSettings={default_delivery_methods?:DefaultDeliveryMethods|null;enabled_payment_options?:string[]};
+type Settings={version:number;checkout?:CheckoutSettings};
+export function checkoutDefaults(methodIds:string[],enabled:PaymentOption[]){
+  return {default_delivery_methods:{mode:'listed' as const,delivery_method_ids:methodIds},enabled_payment_options:enabled};
+}
+async function settingsRequest(config:{apiBaseUrl:string;apiKey:string;sandboxGuard?:string},method:'GET'|'PATCH',body?:unknown,idempotencyKey?:string):Promise<Settings>{
+  const response=await fetch(`${config.apiBaseUrl}/v1/settings`,{method,headers:{Authorization:`Bearer ${config.apiKey}`,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{}),...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  if(response.headers.get('Flint-Mode')==='live')throw new Error('Live API responses are refused');
+  const sandbox=response.headers.get('Flint-Sandbox-Id');
+  if(config.sandboxGuard&&sandbox&&sandbox!==config.sandboxGuard)throw new Error('Sandbox identity guard failed');
+  const json=await response.json().catch(()=>null) as {data?:Settings;error?:{code?:string};request_id?:string}|null;
+  if(!response.ok||!json?.data)throw new Error(`Setup failed: settings ${method} returned ${json?.error?.code??response.status}${json?.request_id?` (request ${json.request_id})`:''}`);
+  return json.data;
+}
 export function affirmReady(capabilities:readonly {capability:string;status:string}[]):boolean{return capabilities.some(capability=>capability.capability==='accept_affirm_payments'&&capability.status==='ready');}
 export async function setup(args:string[]=process.argv.slice(2)){
   if(args.some(arg=>!['--apply','--check'].includes(arg)))throw new Error('Use --apply to create the sample store or --check to run readiness probes.');
@@ -88,7 +106,7 @@ export async function setup(args:string[]=process.argv.slice(2)){
   const store=new Store(resolve(dirname(config.appDatabasePath),'setup.sqlite'));
   store.db.exec('CREATE TABLE IF NOT EXISTS setup_probes(name TEXT PRIMARY KEY,idempotency_key TEXT NOT NULL,resource_id TEXT); CREATE TABLE IF NOT EXISTS setup_readiness(sandbox_id TEXT PRIMARY KEY,ach INTEGER NOT NULL,affirm INTEGER NOT NULL,tax INTEGER NOT NULL,checked_at INTEGER NOT NULL)');
   try{await store.locked(`setup:${ready.sandboxId}`,async()=>{
-    const existing=await inventory(client,auth);const settings=await client.settings.get(undefined,auth.merchant());
+    const existing=await inventory(client,auth);const settings=await settingsRequest(config,'GET');
     const existingPromotion=owned(existing.promotions,'welcome10');
     validateWelcomeCodes(await collect(client.promotionCodes.listItems({code:'WELCOME10',page_size:100},auth.merchant())),existingPromotion?.promotion_id);
     const affirm=affirmReady((await client.merchant.get(undefined,auth.merchant())).readiness.capabilities);
@@ -124,14 +142,14 @@ export async function setup(args:string[]=process.argv.slice(2)){
     }
     const checkedAffirm=affirm&&(check||!!last?.affirm&&last.checked_at>Date.now()-24*60*60_000);
     const enabled=[...new Set([...(settings.checkout?.enabled_payment_options??[]).filter(option=>!['ach_debit','affirm'].includes(option)),'card','apple_pay','google_pay',...(ach?['ach_debit']:[]),...(checkedAffirm?['affirm']:[])])];
-    const checkout={default_delivery_method_ids:apply?methodIds:['<standard shipping>','<roastery pickup>'],enabled_payment_options:enabled as PaymentOption[]};
-    console.info(`Previous checkout settings: ${JSON.stringify({default_delivery_method_ids:settings.checkout?.default_delivery_method_ids??[],enabled_payment_options:settings.checkout?.enabled_payment_options??[]})}`);
+    const checkout=checkoutDefaults(apply?methodIds:['<standard shipping>','<roastery pickup>'],enabled as PaymentOption[]);
+    console.info(`Previous checkout settings: ${JSON.stringify({default_delivery_methods:settings.checkout?.default_delivery_methods??null,enabled_payment_options:settings.checkout?.enabled_payment_options??[]})}`);
     console.info(`${apply?'Set':'Would set'} checkout defaults: ${JSON.stringify(checkout)}`);
     if(apply){
       const snapshotPath=resolve(dirname(config.appDatabasePath),`setup-checkout-${ready.sandboxId}.json`);mkdirSync(dirname(snapshotPath),{recursive:true,mode:0o700});
       if(!existsSync(snapshotPath)){writeFileSync(snapshotPath,JSON.stringify({sandbox_id:ready.sandboxId,checkout:settings.checkout,version:settings.version},null,2),{mode:0o600});chmodSync(snapshotPath,0o600);}
       const settingsInput={checkout,expected_version:settings.version};const settingsHash=createHash('sha256').update(JSON.stringify(settingsInput)).digest('hex').slice(0,24);
-      await client.settings.update(settingsInput,auth.merchant(key(`settings-${settingsHash}`)));
+      await settingsRequest(config,'PATCH',settingsInput,key(`settings-${settingsHash}`));
       console.info(`Previous checkout settings saved to ${snapshotPath}.`);
     }
     const domains=await collect(client.paymentMethodDomains.listItems({page_size:100},auth.merchant()));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SdkError} from '@flintpay/node';
+import {SdkError,errors} from '@flintpay/node';
 import {appError,condition,scopeOfPath,sessionEnded,unknownOutcome} from '../../src/flint/errors.ts';
 import {flintError} from './support/flint-error.ts';
 
@@ -37,6 +37,10 @@ const cases:[string,SdkError,string|undefined,string][]=[
   ['delivery that is unavailable',flintError(503,'SERVICE_UNAVAILABLE',{},{retry:'same_request'}),'delivery','DELIVERY_SERVICE_UNAVAILABLE'],
   ['a 503 whose outcome is unknown',flintError(503,'SERVICE_UNAVAILABLE',{reason:'outcome_unknown'}),'verification','SERVICE_UNAVAILABLE'],
   ['a gift card challenge',flintError(409,'GIFT_CARD_CHALLENGE_REQUIRED',{reason:'proof_required'}),undefined,'GIFT_CARD_CHALLENGE_REQUIRED'],
+  ['a signup whose email needs a code',flintError(409,'ACTION_NOT_ALLOWED',{reason:'verification_required',param:'save_payment_method',resource_type:'order'}),'payment','CUSTOMER_VERIFICATION_REQUIRED'],
+  ['a saved-card listing that needs a code',flintError(409,'ACTION_NOT_ALLOWED',{reason:'verification_required'}),'payment','ACTION_NOT_ALLOWED'],
+  ['too many unsuccessful card payments',new errors.RateLimitError('Too many unsuccessful card payments.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'response',details:[],retryAfterMs:1_733_000}),'payment','CARD_ATTEMPTS_LIMITED'],
+  ['a short burst limit on pay',new errors.RateLimitError('Slow down.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'response',details:[],retryAfterMs:2_000}),'payment','RATE_LIMIT_EXCEEDED'],
 ];
 for(const [label,error,scope,expected] of cases)test(`${label} is named ${expected}`,()=>assert.equal(condition(error,scope as Parameters<typeof condition>[1]),expected));
 

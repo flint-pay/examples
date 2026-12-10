@@ -36,8 +36,8 @@ export async function clientIp():Promise<string>{
   return forwarded?.split(',').at(-1)?.trim()||'direct';
 }
 
-export function limited(found:Visitor,ip:string,kind:string,count:number,window:number,emailKey=''){
-  if(!found.rt.limits.take(`${kind}:session:${found.session.session_hash}`,count,window)||!found.rt.limits.take(`${kind}:ip:${ip}:${digest(emailKey)}`,count,window))throw new LocalError('RATE_LIMITED',429);
+export function limited(found:Visitor,ip:string,kind:string,count:number,window:number,emailKey='',ipCount=count){
+  if(!found.rt.limits.take(`${kind}:session:${found.session.session_hash}`,count,window)||!found.rt.limits.take(`${kind}:ip:${ip}:${digest(emailKey)}`,ipCount,window))throw new LocalError('RATE_LIMITED',429);
 }
 
 /**

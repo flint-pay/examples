@@ -98,7 +98,7 @@ function ContactSection({ step }: { step: number }) {
   const done = logic.looksLikeEmail(contact.email) && Boolean(contact.name.trim());
   const verification = state.verification;
   const verificationKey = verification ? `${verification.purpose}:${verification.delivery_channel}:${verification.masked_email ?? verification.phone_last_digits ?? ''}` : '';
-  const showVerification = verification?.status === 'code_sent' && verification.purpose === 'use_saved_payment_methods' && snap.verificationSkipped !== verificationKey;
+  const showVerification = verification?.status === 'code_sent' && (verification.purpose === 'use_saved_payment_methods' || verification.purpose === 'save_payment_method') && snap.verificationSkipped !== verificationKey;
   return (
     <section className="step" id="contact" aria-labelledby="contact-title" data-section="contact" data-done={done}>
       <StepHeading id="contact-title" step={step} done={done} title={copy.checkout.contactHeading}>
@@ -133,12 +133,14 @@ function ContactSection({ step }: { step: number }) {
 }
 
 function VerificationForm() {
-  const { controller, snap } = useCheckout();
+  const { controller, snap, storeName } = useCheckout();
   const [code, setCode] = useState('');
   const [problem, setProblem] = useState('');
   const v = snap.state.verification!;
   const sms = v.delivery_channel === 'sms';
-  const prompt = sms ? message('returning_code_sms', { digits: v.phone_last_digits }) : message('returning_code_email', { email: v.masked_email });
+  // A subscription signup confirms an email that belongs to an existing customer. It can't be skipped: Pay asks for it.
+  const signup = v.purpose === 'save_payment_method';
+  const prompt = sms ? message('returning_code_sms', { digits: v.phone_last_digits }) : message(signup ? 'signup_code_email' : 'returning_code_email', { email: v.masked_email, store: storeName });
   const queued = controller.isQueued('verification-confirm');
   return (
     <form className="panel" noValidate data-testid="sf-returning" onSubmit={(event) => {
@@ -147,13 +149,14 @@ function VerificationForm() {
       setProblem('');
       void controller.job('verification-confirm', { code: code.trim() });
     }}>
-      <p className="choice-title">{copy.checkout.returningHeading}</p>
+      <p className="choice-title">{signup ? copy.checkout.signupCodeHeading : copy.checkout.returningHeading}</p>
       <p id="returning-prompt" className="small">{prompt}</p>
       <Field id="returning-code" name="code" label={copy.checkout.returningCode} value={code} onChange={(event) => setCode(event.target.value)} required autoComplete="one-time-code" inputMode="numeric" maxLength={6} className="code-field" testid="sf-returning-code" data-sensitive="true" error={problem || undefined} />
       <div className="actions">
         <button className="button button-primary" type="submit" aria-busy={queued} disabled={queued || snap.locked} data-testid="sf-returning-confirm">{copy.checkout.returningConfirm}</button>
         {sms ? <button className="button button-quiet" type="button" onClick={() => void controller.emailCodeInstead()} data-testid="sf-returning-email">{copy.checkout.returningEmailInstead}</button> : null}
-        <button className="button button-quiet" type="button" onClick={() => controller.skipVerification()} data-testid="sf-returning-skip">{copy.checkout.returningSkip}</button>
+        {signup ? <button className="button button-quiet" type="button" onClick={() => void controller.emailCodeInstead()} data-testid="sf-returning-resend">{copy.checkout.signupCodeResend}</button> : null}
+        {signup ? null : <button className="button button-quiet" type="button" onClick={() => controller.skipVerification()} data-testid="sf-returning-skip">{copy.checkout.returningSkip}</button>}
       </div>
     </form>
   );

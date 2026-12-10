@@ -21,7 +21,7 @@ import {paymentAnswer,projectState} from './checkout-view.ts';
 const ref=(ctx:RouteContext)=>ctx.ref!;
 const own=(ctx:RouteContext)=>ctx.rt.checkouts.owned(ref(ctx),ctx.session,ctx.user);
 const state=(ctx:RouteContext,result?:PaymentResult)=>projectState(ctx.rt,ref(ctx),ctx.user,result);
-const rate=async(ctx:RouteContext,kind:string,count:number,window:number)=>limited(ctx,await clientIp(),kind,count,window);
+const rate=async(ctx:RouteContext,kind:string,count:number,window:number,ipCount=count)=>limited(ctx,await clientIp(),kind,count,window,'',ipCount);
 
 /** Runs one change after confirming the buyer owns the checkout and it is readable, then answers with fresh state. */
 function job(run:(ctx:RouteContext)=>Promise<unknown>){
@@ -55,7 +55,11 @@ export const postVerification=job(async ctx=>{
   // Confirming a saved card sends to the number and email from the payment, so the buyer supplies neither and `auto` is refused.
   const confirming=purpose==='confirm_saved_payment_method';if(confirming&&channel==='auto')throw new LocalError('INVALID_INPUT');
   // Codes before payment keep their own allowance, and Flint allows 3 per channel to confirm a card.
-  if(confirming)await rate(ctx,'verification_confirm',6,15*60_000);else await rate(ctx,'verification',3,15*60_000);
+  // The page makes one automatic request as the buyer leaves the email field. Flint sends at most one code for it and
+  // caps those lookups itself, so they get a separate, larger allowance and never use up the buyer's resends.
+  if(confirming)await rate(ctx,'verification_confirm',6,15*60_000);
+  else if(channel==='auto')await rate(ctx,'verification_auto',5,15*60_000,30);
+  else await rate(ctx,'verification',3,15*60_000);
   const address=confirming||!input.email?undefined:email(input.email);
   try{
     await checkouts.mutate(ref(ctx),'checkout_verification',{purpose,channel,email:address},async(record,key)=>{

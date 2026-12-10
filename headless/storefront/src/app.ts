@@ -84,9 +84,9 @@ export function createApp(options:AppOptions){
   const jsonWanted=(c:Context<Env>)=>c.req.header('content-type')?.includes('application/json')||c.req.header('accept')?.includes('application/json')||/\/(state|attempt|saved-methods)$/.test(c.req.path);
   function cookie(c:Context<Env>,token:string){c.header('Set-Cookie',undefined);setCookie(c,config.cookieName,token,{httpOnly:true,secure:config.appOrigin.startsWith('https:'),sameSite:'Lax',path:'/',maxAge:30*24*60*60});}
   function requireUser(c:Context<Env>):User{const user=c.get('user');if(!user||user.status==='closed')throw new LocalError('SESSION_ENDED',401);return user;}
-  function limited(c:Context<Env>,kind:string,count:number,window:number,emailKey=''){
+  function limited(c:Context<Env>,kind:string,count:number,window:number,emailKey='',ipCount=count){
     const session=c.get('session');const ip=c.env?.incoming?.socket.remoteAddress??'direct';
-    if(!limits.take(`${kind}:session:${session.session_hash}`,count,window)||!limits.take(`${kind}:ip:${ip}:${digest(emailKey)}`,count,window))throw new LocalError('RATE_LIMITED',429);
+    if(!limits.take(`${kind}:session:${session.session_hash}`,count,window)||!limits.take(`${kind}:ip:${ip}:${digest(emailKey)}`,ipCount,window))throw new LocalError('RATE_LIMITED',429);
   }
   async function page(c:Context<Env>,pageId:PageId,data:Record<string,unknown>={},status:ContentfulStatusCode=200,error?:ReturnType<typeof appError>,notices:string[]=[]){
     const session=c.get('session');const user=c.get('user');const cart=carts.current(session,user);
@@ -193,7 +193,11 @@ export function createApp(options:AppOptions){
     // Confirming a saved card sends to the number and email from the payment, so the buyer supplies neither and `auto` is refused.
     const confirming=purpose==='confirm_saved_payment_method';if(confirming&&channel==='auto')throw new LocalError('INVALID_INPUT');
     // Codes before payment keep their own allowance, and Flint allows 3 per channel to confirm a card.
-    if(confirming)limited(c,'verification_confirm',6,15*60_000);else limited(c,'verification',3,15*60_000);
+    // The page makes one automatic request as the buyer leaves the email field. Flint sends at most one code for it and
+    // caps those lookups itself, so they get a separate, larger allowance and never use up the buyer's resends.
+    if(confirming)limited(c,'verification_confirm',6,15*60_000);
+    else if(channel==='auto')limited(c,'verification_auto',5,15*60_000,'',30);
+    else limited(c,'verification',3,15*60_000);
     const address=confirming||!input.email?undefined:email(input.email);
     try{
       await checkouts.mutate(c.req.param('ref'),'checkout_verification',{purpose,channel,email:address},async(record,key)=>{

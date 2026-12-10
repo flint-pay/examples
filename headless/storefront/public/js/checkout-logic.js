@@ -397,7 +397,8 @@ export function serverBlockers(state) {
   if (attemptIsOpen(paymentState) || paymentState === 'recovery') blockers.push('attempt_open');
   const delivery = deliveryState(state);
   if (delivery !== null) {
-    if (!state.delivery_selection) blockers.push('delivery_selection_missing');
+    // A stale selection (for example after a discount changed the order) can't be paid for: the buyer chooses again.
+    if (!state.delivery_selection || delivery === 'stale') blockers.push('delivery_selection_missing');
     else if (state.delivery_selection.input_requirements?.length) blockers.push('delivery_input_required');
   }
   return blockers;

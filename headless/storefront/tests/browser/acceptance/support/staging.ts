@@ -50,9 +50,13 @@ export function watchFlintHosts(page: Page) {
   };
 }
 
+// Headless Chrome can't fetch Google Pay's payment app manifest when Stripe probes for wallets. These two messages come
+// from the browser, not the page, and say nothing about the checkout.
+const BROWSER_NOISE = [/^Unable to download payment manifest "https:\/\/[a-z.]*google\.com\//, /^Failed to download or decode a non-empty icon for payment app with "https:\/\/[a-z.]*google\.com\//];
+
 export function watchConsole(page: Page) {
   const errors: string[] = [];
-  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+  page.on('console', (message) => message.type() === 'error' && !BROWSER_NOISE.some((noise) => noise.test(message.text())) && errors.push(message.text()));
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
 }
@@ -201,7 +205,14 @@ export async function completeChallenge(page: Page, outcome: 'complete' | 'fail'
   throw new Error(`PROVIDER_CHALLENGE_CONTROL_MISSING: no visible "${outcome === 'complete' ? 'Complete' : 'Fail'}" or "${outcome === 'complete' ? 'Complete' : 'Fail'} authentication" button in any frame within 30 seconds`);
 }
 
+/**
+ * Presses Pay with the keyboard. After Stripe's card frame re-lays out (for example after a decline), headless Chrome
+ * can route a mouse click at the button to stale frame bounds, so no event reaches the page. Focus and Enter is the
+ * standard accessible activation and always reaches the form's submit handler.
+ */
 export async function payNow(page: Page) {
-  await expect(page.getByTestId('sf-pay-button')).toBeEnabled({ timeout: 30_000 });
-  await page.getByTestId('sf-pay-button').click();
+  const pay = page.getByTestId('sf-pay-button');
+  await expect(pay).toBeEnabled({ timeout: 30_000 });
+  await pay.focus();
+  await pay.press('Enter');
 }

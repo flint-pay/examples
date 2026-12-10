@@ -71,20 +71,23 @@ function contactValues(state: CheckoutState, user?: { name: string; email: strin
   return { name, email, phone, locked };
 }
 
-function verificationForm(state: CheckoutState): Html {
+function verificationForm(state: CheckoutState, storeName: string): Html {
   const v = state.verification;
   if (!v || v.status !== 'code_sent') return html``;
   const sms = v.delivery_channel === 'sms';
+  // A subscription signup confirms an email that belongs to an existing customer. It can't be skipped: Pay asks for it.
+  const signup = v.purpose === 'save_payment_method';
   const prompt = sms
     ? message('returning_code_sms', { digits: v.phone_last_digits })
-    : message('returning_code_email', { email: v.masked_email });
+    : message(signup ? 'signup_code_email' : 'returning_code_email', { email: v.masked_email, store: storeName });
   return html`<form class="verification" method="post" action="${path(state, '/verification/confirm')}" data-job-form="verification-confirm" novalidate data-testid="sf-returning">
     <p id="returning-prompt">${prompt}</p>
     ${field({ id: 'returning-code', name: 'code', label: copy.checkout.returningCode, required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 6, testid: 'sf-returning-code', sensitive: true })}
     <div class="actions">
       <button class="button" type="submit" data-testid="sf-returning-confirm">${copy.checkout.returningConfirm}</button>
       ${sms ? html`<button class="button button-quiet" type="button" data-returning-email data-testid="sf-returning-email">${copy.checkout.returningEmailInstead}</button>` : ''}
-      <button class="button button-quiet" type="button" data-returning-skip data-testid="sf-returning-skip">${copy.checkout.returningSkip}</button>
+      ${signup ? html`<button class="button button-quiet" type="button" data-returning-email data-testid="sf-returning-resend">${copy.checkout.signupCodeResend}</button>` : ''}
+      ${signup ? '' : html`<button class="button button-quiet" type="button" data-returning-skip data-testid="sf-returning-skip">${copy.checkout.returningSkip}</button>`}
     </div>
   </form>`;
 }
@@ -102,7 +105,7 @@ function contactSection(ctx: Ctx): Html {
         : field({ id: 'contact-email', name: 'email', label: copy.checkout.email, type: 'email', value: values.email, required: true, autocomplete: 'email', testid: 'sf-contact-email' })}
       ${field({ id: 'contact-phone', name: 'phone', label: needsPhone ? copy.checkout.phoneDelivery : copy.checkout.phone, type: 'tel', value: values.phone, autocomplete: 'tel', inputmode: 'tel', required: needsPhone, hint: copy.checkout.phoneHint, testid: 'sf-contact-phone' })}
     </form>
-    <div data-region="contact-extra" aria-live="polite">${verificationForm(state)}<p class="field-error" role="alert" data-job-error="verification" hidden></p></div>
+    <div data-region="contact-extra" aria-live="polite">${verificationForm(state, ctx.storeName)}<p class="field-error" role="alert" data-job-error="verification" hidden></p></div>
   </section>`;
 }
 

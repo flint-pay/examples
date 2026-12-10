@@ -842,7 +842,11 @@ async function runJob(kind, path, body, target, paysSent) {
     showJobError('delivery', app.afterQuote);
     app.afterQuote = '';
   }
-  if (kind === 'verification-confirm') await loadSavedMethods();
+  if (kind === 'verification-confirm') {
+    // A signup's checkout now acts for the buyer's customer. The card stays in the form, so Pay works straight away.
+    if (app.state.kind === 'subscription' && $('[data-testid="sf-payment-message"]')?.textContent === msg('customer_verification_required')) hideMessage();
+    await loadSavedMethods();
+  }
   // The pay form is only on the page once tax has a location. Load it the way a new region is loaded.
   if (kind === 'billing-address' && !payForm() && logic.taxLocationState(app.state) !== 'needed') {
     // The reload drops focus, so the next load puts it back on the billing heading once.
@@ -1189,7 +1193,10 @@ async function saveContact() {
 
 /** @param {string} email */
 function maybeStartVerification(email) {
-  if (!app.state.session.save_payment_method_requires_verification) return;
+  // A subscription signup that acts for no customer: when the email belongs to an existing customer, Flint needs the
+  // buyer to confirm it with a code before the renewal card can be saved.
+  const signup = signupNeedsIdentity();
+  if (!signup && !app.state.session.save_payment_method_requires_verification) return;
   const key = email.toLowerCase();
   if (!logic.looksLikeEmail(email) || app.verifiedEmail === key) return;
   app.verifiedEmail = key;
@@ -1200,10 +1207,37 @@ function maybeStartVerification(email) {
       if (app.verifiedEmail === key) app.verifiedEmail = '';
       return;
     }
-    const result = await request('POST', '/verification', { purpose: 'use_saved_payment_methods', channel: 'auto', email });
+    // For a signup, Flint emails a code only when the email belongs to an existing customer, so the code step can
+    // come before the card. Otherwise it opens details the buyer saved earlier.
+    const purpose = signup ? 'save_payment_method' : 'use_saved_payment_methods';
+    const result = await request('POST', '/verification', { purpose, channel: 'auto', email });
     if (result.ok) await refreshRegions();
-    // CUSTOMER_VERIFICATION_NOT_SENT and other failures show nothing: this never holds payment.
+    // A refusal (nothing sent) and other failures show nothing: this never holds payment. A signup that still needs
+    // a code is asked for one when Pay is pressed.
   });
+}
+
+function signupNeedsIdentity() {
+  return app.state.kind === 'subscription' && !app.state.order.customer_id;
+}
+
+/** Emails the signup code that payment asked for and shows the code step. */
+async function requestSignupCode() {
+  const email = value('contact-email').trim();
+  // A code sent for this email as the buyer left the field still works, so it is not sent again.
+  const v = app.state.verification;
+  const open = v?.status === 'code_sent' && v.purpose === 'save_payment_method' && app.verifiedEmail === email.toLowerCase();
+  app.verifiedEmail = email.toLowerCase();
+  if (!open) {
+    const sent = await request('POST', '/verification', { purpose: 'save_payment_method', channel: 'email', email });
+    if (!sent.ok) {
+      setPaymentState('ready', { message: errorText(sent.error, 'customer_verification_unavailable') });
+      return;
+    }
+  }
+  await refreshRegions();
+  setPaymentState('ready', { message: msg('customer_verification_required'), focus: false });
+  document.getElementById('returning-code')?.focus();
 }
 
 function wireContact() {
@@ -1313,7 +1347,8 @@ function wireRegions() {
       setBusy(button, true);
       await uiJobs.run(async () => {
         // The email is read at its turn, after the contact save that leaving the field queued.
-        const result = await request('POST', '/verification', { purpose: 'use_saved_payment_methods', channel: 'email', email: value('contact-email') });
+        const purpose = app.state.verification?.purpose === 'save_payment_method' ? 'save_payment_method' : 'use_saved_payment_methods';
+        const result = await request('POST', '/verification', { purpose, channel: 'email', email: value('contact-email') });
         setBusy(button, false);
         if (result.ok) await refreshRegions();
         else showJobError('verification', errorText(result.error, 'customer_verification_unavailable'));
@@ -1674,6 +1709,10 @@ async function handlePayError(result) {
     case 'PAYMENT_SOURCE_UNAVAILABLE':
       app.flow?.clearPayment();
       break;
+    case 'CUSTOMER_VERIFICATION_REQUIRED':
+      // Nothing was charged. The buyer confirms their email with a code, then presses Pay again with the same card.
+      await requestSignupCode();
+      return false;
     default:
       break;
   }

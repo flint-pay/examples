@@ -5,7 +5,7 @@ import {join,relative,resolve} from 'node:path';
 import ts from 'typescript';
 import {makeCreatePromotionRequest} from '@flintpay/node';
 import {readConfig} from '../../src/config.ts';
-import {affirmReady,catalogProducts,deterministicKey,deliveryInputs,owned,productInput,validateWelcomeCodes,welcomePromotionInput} from '../../scripts/setup.ts';
+import {affirmReady,catalogProducts,checkoutDefaults,deterministicKey,deliveryInputs,owned,productInput,validateWelcomeCodes,welcomePromotionInput} from '../../scripts/setup.ts';
 function files(root:string):string[]{return readdirSync(root,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?files(join(root,entry.name)):entry.name.endsWith('.ts')?[join(root,entry.name)]:[]);}
 const sourceRoot=resolve('src');
 const merchantAllowed=new Set(['merchant.get','products.listItems','products.listVariantsItems','subscriptionPlans.listItems','customers.list','customers.get','customers.create','customers.listAddresses','customers.createAddress','customers.updateAddress','customerVerifications.create','customerVerifications.confirm','customers.linkGuestPurchases','customerSessions.revoke','checkoutSessions.create','checkoutSessions.get','checkoutSessions.close','orders.create','orders.get','orders.update','orders.deleteLineItem','orders.updateLineItem','orders.createLineItems','orders.getPaymentAttempt','paymentIntents.get','orders.sendReceipt','subscriptions.get']);
@@ -47,4 +47,8 @@ test('welcome code ownership refuses collisions and inactive codes while allowin
   assert.throws(()=>validateWelcomeCodes([{promotion_id:'other',status:'active'}],'promotion'),/belongs to another promotion/);
   assert.throws(()=>validateWelcomeCodes([{promotion_id:'other',status:'active'}]),/belongs to another promotion/);
   assert.throws(()=>validateWelcomeCodes([{promotion_id:'promotion',status:'inactive'}],'promotion'),/not active/);
+});
+
+test('setup lists the example delivery methods as checkout defaults in the settings API shape',()=>{
+  assert.deepEqual(checkoutDefaults(['dmet_a','dmet_b'],['card']),{default_delivery_methods:{mode:'listed',delivery_method_ids:['dmet_a','dmet_b']},enabled_payment_options:['card']});
 });

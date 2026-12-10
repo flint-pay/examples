@@ -9,6 +9,15 @@
 import { expect, test, type Frame, type Page, type Request } from '@playwright/test';
 
 export const TEST_BUYER = { name: 'Test Buyer', get email() { return process.env.STOREFRONT_BUYER_EMAIL || 'test.buyer@example.com'; } };
+
+/**
+ * An address no customer has yet, for a subscription signup that needs no emailed code. Signing up with the email of an
+ * existing customer asks for a code first, which these specs can't read. Each new address counts toward the sandbox's
+ * daily limit on distinct email recipients, so only the signup journeys use one.
+ */
+export function newSubscriberEmail() {
+  return `test.subscriber+${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@example.com`;
+}
 export const NEW_YORK_BILLING_ADDRESS = { line1: '11 Wall Street', city: 'New York', state: 'NY', postal: '10005' };
 export const TEXAS_ADDRESS = { line1: '400 Congress Ave', city: 'Austin', state: 'TX', postal: '78701' };
 
@@ -48,9 +57,13 @@ export function watchFlintHosts(page: Page) {
   };
 }
 
+// Headless Chrome can't fetch Google Pay's payment app manifest when Stripe probes for wallets. These two messages come
+// from the browser, not the page, and say nothing about the checkout.
+const BROWSER_NOISE = [/^Unable to download payment manifest "https:\/\/[a-z.]*google\.com\//, /^Failed to download or decode a non-empty icon for payment app with "https:\/\/[a-z.]*google\.com\//];
+
 export function watchConsole(page: Page) {
   const errors: string[] = [];
-  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+  page.on('console', (message) => message.type() === 'error' && !BROWSER_NOISE.some((noise) => noise.test(message.text())) && errors.push(message.text()));
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
 }
@@ -69,9 +82,9 @@ export async function startCheckout(page: Page) {
   await expect(page.getByTestId('sf-payment')).not.toHaveAttribute('data-state', 'loading', { timeout: 30_000 });
 }
 
-export async function fillContact(page: Page) {
+export async function fillContact(page: Page, email = TEST_BUYER.email) {
   await page.getByTestId('sf-contact-name').fill(TEST_BUYER.name);
-  await page.getByTestId('sf-contact-email').fill(TEST_BUYER.email);
+  await page.getByTestId('sf-contact-email').fill(email);
   await page.getByTestId('sf-contact-email').blur();
 }
 
@@ -177,10 +190,22 @@ async function typeCardFields(frame: Frame, number: string) {
  * Presses the test challenge control wherever Stripe puts it. The control's frame nesting is not
  * fixed, so every frame on the page is searched by the button's accessible name, as headless/e2e
  * does. Stripe's test widget names its buttons "Complete" and "Fail" (older ones add "authentication");
- * both exact names match, and "Cancel" never does. Waits up to 30 seconds and activates the enabled control
+ * both exact names match, and "Cancel" never does. Waits up to 60 seconds and activates the enabled control
  * with focus and Enter, never forcing a click.
  * A missing control is a recorded failure.
  */
+/** Waits until the test challenge's controls are on screen, wherever the provider shows them. */
+export async function waitForChallenge(page: Page) {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    for (const frame of page.frames()) {
+      if (await frame.getByRole('button', { name: /^Complete(?: authentication)?$/i }).first().isVisible().catch(() => false)) return;
+    }
+    await page.waitForTimeout(250);
+  }
+  throw new Error('PROVIDER_CHALLENGE_CONTROL_MISSING: no visible "Complete" button in any frame within 60 seconds');
+}
+
 export async function completeChallenge(page: Page, outcome: 'complete' | 'fail') {
   const name = outcome === 'complete' ? /^Complete(?: authentication)?$/i : /^Fail(?: authentication)?$/i;
   const deadline = Date.now() + 60_000;
@@ -196,10 +221,17 @@ export async function completeChallenge(page: Page, outcome: 'complete' | 'fail'
     }
     await page.waitForTimeout(100);
   }
-  throw new Error(`PROVIDER_CHALLENGE_CONTROL_MISSING: no visible "${outcome === 'complete' ? 'Complete' : 'Fail'}" or "${outcome === 'complete' ? 'Complete' : 'Fail'} authentication" button in any frame within 30 seconds`);
+  throw new Error(`PROVIDER_CHALLENGE_CONTROL_MISSING: no visible "${outcome === 'complete' ? 'Complete' : 'Fail'}" or "${outcome === 'complete' ? 'Complete' : 'Fail'} authentication" button in any frame within 60 seconds`);
 }
 
+/**
+ * Presses Pay with the keyboard. After Stripe's card frame re-lays out (for example after a decline), headless Chrome
+ * can route a mouse click at the button to stale frame bounds, so no event reaches the page. Focus and Enter is the
+ * standard accessible activation and always reaches the form's submit handler.
+ */
 export async function payNow(page: Page) {
-  await expect(page.getByTestId('sf-pay-button')).toBeEnabled({ timeout: 30_000 });
-  await page.getByTestId('sf-pay-button').click();
+  const pay = page.getByTestId('sf-pay-button');
+  await expect(pay).toBeEnabled({ timeout: 30_000 });
+  await pay.focus();
+  await pay.press('Enter');
 }
