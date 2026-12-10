@@ -22,7 +22,11 @@ import {attemptOpen} from '../payments/next-step.ts';
 export type Quote={delivery_quote_id:string;choice_groups:DeliveryQuoteChoiceGroupResource[];expires_at:string;input_requirements:unknown[];buyer_reasons?:string[];status:string};
 export type PickupPreviewLocation={location_id:string;name:string;address?:Address;distance_meters?:number;delivery_method_ids:string[]};
 export type PickupPreview={postal_code:string;country:string;evaluated_at:string;locations:PickupPreviewLocation[]};
-export type Details={name?:string;contact?:{email?:string|null;phone?:string|null};billing_address?:OrderTaxLocationFullAddressRequestInput;customer_billing_address?:OrderTaxLocationFullAddressRequestInput;delivery_quote?:Quote;delivery_selection?:{delivery_selection_id?:string;[key:string]:unknown};pickup_preview?:PickupPreview;quote_basis?:{selection_id:string|null};quote_input?:{destination_address?:DeliveryAddressRequestInput;buyer_location?:DeliveryBuyerLocationRequestInput;pickup_location_id?:string};verification?:{customer_verification_id:string;status:string;purpose?:string;channel?:string;email?:string;phone_last_digits?:string;requested_email?:string};receipt_sent_at?:number;gift_origin_replaced_at?:number};
+export type Details={name?:string;contact?:{email?:string|null;phone?:string|null};billing_address?:OrderTaxLocationFullAddressRequestInput;customer_billing_address?:OrderTaxLocationFullAddressRequestInput;delivery_quote?:Quote;delivery_selection?:{delivery_selection_id?:string;[key:string]:unknown};pickup_preview?:PickupPreview;quote_basis?:{selection_id:string|null};quote_input?:{destination_address?:DeliveryAddressRequestInput;buyer_location?:DeliveryBuyerLocationRequestInput;pickup_location_id?:string};verification?:{customer_verification_id:string;status:string;purpose?:string;channel?:string;email?:string;phone_last_digits?:string;requested_email?:string};receipt_sent_at?:number;gift_origin_replaced_at?:number;
+  /** The email the buyer confirmed with an emailed code in this checkout session. Its credential can spend their points. */
+  identified?:{email:string|null;checkout_session_id:string};
+  /** The last points estimate the buyer saw, for the confirmation page: a paid order has no estimate. */
+  loyalty_estimate?:number};
 /**
  * Saves the buyer's contact in the app's copy. A code step belongs to the email it was sent for, so a new email drops
  * it: the buyer is asked again for the new one, or pays without a code when it needs none.
@@ -36,7 +40,7 @@ export function applyContact(details:Details,contact:{email?:string|null;phone?:
 }
 export type ReadCheckout={record:CheckoutRecord;session:CheckoutSession;order:SourcedOrder;result:PaymentResult};
 export type MutationContext={order_version?:number;delivery_selection_id:string|null;delivery_quote_id?:string;customer_verification_id?:string};
-const displayNotices=new Set(['checkout_refreshed','delivery_released','total_changed','gift_card_changed','affirm_incomplete','payment_action_incomplete','trial_not_started','signed_in_mid_checkout','delivery_requoted']);
+const displayNotices=new Set(['checkout_refreshed','delivery_released','total_changed','gift_card_changed','affirm_incomplete','payment_action_incomplete','trial_not_started','signed_in_mid_checkout','delivery_requoted','reward_delivery_released']);
 
 const bodyHash=(body:unknown)=>createHash('sha256').update(JSON.stringify(body)).digest('hex');
 
@@ -184,7 +188,7 @@ export class Checkouts {
         const replay=previous&&(previous.status==='pending'||previous.status==='unknown'||previous.status!=='rejected'&&previous.body&&JSON.parse(previous.body).replace_checkout_session_id===record.checkout_session_id);
         if(!replay){this.store.run('UPDATE checkouts SET generation=generation+1 WHERE checkout_ref=?',ref);record=this.record(ref);}
         record=await this.launch(record,this.identity.isBound(user,this.sandboxId)?user.flint_customer_id!:undefined,session.status==='open');
-        const details=this.details(record);delete details.delivery_quote;delete details.delivery_selection;delete details.pickup_preview;delete details.quote_basis;delete details.verification;this.saveDetails(record,details);
+        const details=this.details(record);delete details.delivery_quote;delete details.delivery_selection;delete details.pickup_preview;delete details.quote_basis;delete details.verification;delete details.identified;this.saveDetails(record,details);
         this.notice(record,'checkout_refreshed');
         await this.restoreContact(record);
         session=await this.client.checkoutSessions.get(record.checkout_session_id!,undefined,this.auth.checkout(record));order=await this.client.orders.get(record.order_id!,undefined,this.auth.checkout(record));

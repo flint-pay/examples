@@ -1,5 +1,5 @@
 import {SdkError,errors} from '@flintpay/node';
-export type AppError={kind:'validation'|'conflict'|'auth'|'not_found'|'rate_limited'|'unavailable'|'unknown_outcome'|'bug';code:string;message_key:string;request_id?:string};
+export type AppError={kind:'validation'|'conflict'|'auth'|'not_found'|'rate_limited'|'unavailable'|'unknown_outcome'|'bug';code:string;message_key:string;request_id?:string;params?:Record<string,number>};
 export class LocalError extends Error {
   code:string;status:number;
   constructor(code:string,status=400){super(code);this.code=code;this.status=status;}
@@ -8,11 +8,12 @@ export function errorStatus(error:unknown):number{return error instanceof SdkErr
 export function unknownOutcome(error:unknown):boolean{return error instanceof SdkError&&(error.outcome==='unknown'||(error.status??0)>=500||error.code==='IDEMPOTENCY_KEY_IN_PROGRESS');}
 
 /** Where an error came from, for conditions whose public code is shared by several refusals. */
-export type ErrorScope='payment'|'verification'|'delivery';
+export type ErrorScope='payment'|'verification'|'delivery'|'loyalty';
 export function scopeOfPath(path:string):ErrorScope|undefined{
   if(/\/(pay|resume|cancel-attempt|attempt)$/.test(path))return 'payment';
   if(/\/(verification(\/confirm)?|verify-email\/(send|confirm))$/.test(path))return 'verification';
   if(/\/(delivery\/quote|delivery\/select|pickup-locations)$/.test(path))return 'delivery';
+  if(/\/loyalty\/(apply|remove)$/.test(path))return 'loyalty';
 }
 
 type Facts={detail?:string;reason?:string;param?:string;resource_type?:string};
@@ -34,7 +35,8 @@ export function condition(error:unknown,scope?:ErrorScope):string|undefined{
   const {detail,reason,param,resource_type}=facts(error);
   switch(error.code){
     case 'VERSION_CONFLICT':return param==='expected_delivery_selection_id'?'DELIVERY_SELECTION_CHANGED':param?.startsWith('replace_')?error.code:'ORDER_CHANGED_REFRESH_REQUIRED';
-    case 'LIMIT_EXCEEDED':return scope==='payment'&&error.status===409?'GIFT_CARD_INSUFFICIENT_VALUE':error.code;
+    case 'LIMIT_EXCEEDED':return scope==='payment'&&error.status===409?'GIFT_CARD_INSUFFICIENT_VALUE':scope==='loyalty'?'LOYALTY_POINTS_INSUFFICIENT':error.code;
+    case 'PROMOTION_DECLINED':return scope==='loyalty'?'LOYALTY_REWARD_NOT_ELIGIBLE':error.code;
     case 'DELIVERY_REQUOTE_REQUIRED':return reason==='quote_expired'?'DELIVERY_QUOTE_EXPIRED':reason==='selection_changed'?'DELIVERY_SELECTION_CHANGED':'DELIVERY_QUOTE_STALE';
     case 'PAYMENT_ATTEMPT_ACTIVE':return 'ORDER_PAYMENT_ATTEMPT_ACTIVE';
     // Card-testing protection: too many unsuccessful card payments for this checkout, card or email within the hour.
@@ -44,6 +46,11 @@ export function condition(error:unknown,scope?:ErrorScope):string|undefined{
     case 'PAYMENT_OPTION_UNAVAILABLE':return reason==='action_window_too_short'?'PAYMENT_ACTION_WINDOW_TOO_SHORT':error.code;
     case 'ACTION_NOT_ALLOWED':
       if(reason==='terminal_status'&&resource_type==='checkout_session')return 'CHECKOUT_SESSION_NOT_OPEN';
+      // Applying or removing a reward. Flint tells the refusals apart by reason.
+      if(scope==='loyalty'){
+        const named:Record<string,string>={customer_verification_required:'LOYALTY_VERIFICATION_REQUIRED',customer_mismatch:'LOYALTY_CUSTOMER_MISMATCH',already_applied:'LOYALTY_REWARD_ALREADY_APPLIED',not_enrolled:'LOYALTY_NOT_ENROLLED',not_offered:'LOYALTY_NOT_OFFERED',customer_required:'LOYALTY_VERIFICATION_REQUIRED',unsupported_state:'LOYALTY_REWARD_UNAVAILABLE',redemption_disabled:'LOYALTY_REWARD_UNAVAILABLE'};
+        if(reason&&named[reason])return named[reason];
+      }
       if(scope==='payment'){
         if(reason==='terminal_status')return 'PAYMENT_SOURCE_UNAVAILABLE';
         if(reason==='unsupported_state')return 'PAYMENT_ATTEMPT_NOT_RESUMABLE';
@@ -59,13 +66,27 @@ export function condition(error:unknown,scope?:ErrorScope):string|undefined{
       if(param==='timezone')return 'INVALID_TIMEZONE';
       return error.code;
     case 'ALREADY_EXISTS':return param==='email'?'CUSTOMER_EMAIL_ALREADY_USED':error.code;
-    case 'LIMIT_REACHED':return reason==='saved_card_codes'?'PAYMENT_METHOD_SAVE_CODE_LIMIT_REACHED':reason==='verification_codes'?'CUSTOMER_VERIFICATION_RATE_LIMITED':error.code;
+    case 'LIMIT_REACHED':
+      if(reason==='saved_card_codes')return 'PAYMENT_METHOD_SAVE_CODE_LIMIT_REACHED';
+      if(reason==='verification_codes')return 'CUSTOMER_VERIFICATION_RATE_LIMITED';
+      // A sandbox that hasn't gone live emails only a few outside addresses a day, codes and receipts alike.
+      if(reason==='sandbox_email_recipients')return 'SANDBOX_EMAIL_LIMIT_REACHED';
+      if(reason==='loyalty_rewards_per_order')return 'LOYALTY_ONE_REWARD_PER_ORDER';
+      return error.code;
     case 'SERVICE_UNAVAILABLE':
       // A 503 that says the outcome is unknown, or needs repair, is not the service refusing before it acted.
       if(reason==='outcome_unknown'||reason==='repair_required')return error.code;
       return scope==='verification'?'CUSTOMER_VERIFICATION_UNAVAILABLE':scope==='delivery'?'DELIVERY_SERVICE_UNAVAILABLE':error.code;
     default:return error.code;
   }
+}
+
+/** The balance and cost Flint names when a customer has too few points for a reward. */
+export function pointsFacts(error:unknown):{available:number;required:number}|undefined{
+  if(!(error instanceof errors.ApiError))return undefined;
+  const first=error.details[0] as Record<string,unknown>|undefined;
+  const available=Number(first?.available_points),required=Number(first?.required_points);
+  return Number.isInteger(available)&&Number.isInteger(required)?{available,required}:undefined;
 }
 
 /** True when Flint refused the checkout credential because its session has ended. */
@@ -79,5 +100,6 @@ export function appError(error:unknown,scope?:ErrorScope):AppError {
   const code=error instanceof SdkError||error instanceof LocalError ? condition(error,scope)||'UNKNOWN_ERROR' : 'UNKNOWN_ERROR';
   const kind=code==='INVALID_PAGE_ORIGIN'?'bug':unknownOutcome(error)?'unknown_outcome':status===401?'auth':status===404?'not_found':status===429?'rate_limited':status===409?'conflict':status>=500?'unavailable':[400,402,403,422].includes(status)?'validation':'bug';
   const giftKeys:Record<string,string>={GIFT_CHALLENGE_EXPIRED:'gift_challenge_expired',GIFT_CHALLENGE_SESSION_CHANGED:'gift_card_apply_again',GIFT_CHALLENGE_CODE_CHANGED:'gift_card_apply_again',GIFT_CHALLENGE_ORDER_CHANGED:'gift_card_apply_again',GIFT_CARD_CHALLENGE_ORIGIN_REQUIRED:'gift_challenge_origin_required',GIFT_CARD_CHALLENGE_UNAVAILABLE:'gift_card_challenge_required',INVALID_PAGE_ORIGIN:'generic_error'};
-  return {kind,code,message_key:giftKeys[code]??(code==='ORDER_CHANGED_REFRESH_REQUIRED'?'total_changed':code==='GIFT_CARD_CHALLENGE_REQUIRED'?'gift_card_challenge_required':code.toLowerCase()),request_id:error instanceof SdkError?error.requestId:undefined};
+  const params=code==='LOYALTY_POINTS_INSUFFICIENT'?pointsFacts(error):undefined;
+  return {kind,code,message_key:giftKeys[code]??(code==='ORDER_CHANGED_REFRESH_REQUIRED'?'total_changed':code==='GIFT_CARD_CHALLENGE_REQUIRED'?'gift_card_challenge_required':code.toLowerCase()),request_id:error instanceof SdkError?error.requestId:undefined,...(params?{params}:{})};
 }

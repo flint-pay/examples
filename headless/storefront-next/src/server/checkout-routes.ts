@@ -7,7 +7,7 @@ import type {Quote,Details} from './flint/checkouts.ts';
 import {applyContact} from './flint/checkouts.ts';
 import {validProof} from './flint/gift-challenge.ts';
 import {buyerSafe} from './flint/projection.ts';
-import type {ActionRecord} from './store/db.ts';
+import type {ActionRecord,CheckoutRecord} from './store/db.ts';
 import type {PayInput,PaymentResult} from './payments/engine.ts';
 import {decimalMinor,moneyEqual} from './security/money.ts';
 import {digest} from './identity/index.ts';
@@ -52,7 +52,9 @@ export const postTimezone=job(async ctx=>{
 export const postVerification=job(async ctx=>{
   const {client,auth,checkouts}=ctx.rt;
   const input=await ctx.body();const purpose=text(input.purpose);const channel=text(input.channel??'auto');
-  if(!['use_saved_payment_methods','save_payment_method','confirm_saved_payment_method'].includes(purpose)||!['auto','email','sms'].includes(channel))throw new LocalError('INVALID_INPUT');
+  if(!['use_saved_payment_methods','save_payment_method','confirm_saved_payment_method','identify_customer'].includes(purpose)||!['auto','email','sms'].includes(channel))throw new LocalError('INVALID_INPUT');
+  // Confirming an email to spend points sends only by email, and only when the buyer asks.
+  if(purpose==='identify_customer'&&channel!=='email')throw new LocalError('INVALID_INPUT');
   // Confirming a saved card sends to the number and email from the payment, so the buyer supplies neither and `auto` is refused.
   const confirming=purpose==='confirm_saved_payment_method';if(confirming&&channel==='auto')throw new LocalError('INVALID_INPUT');
   // Codes before payment keep their own allowance, and Flint allows 3 per channel to confirm a card.
@@ -67,13 +69,18 @@ export const postVerification=job(async ctx=>{
       const verified=await client.checkoutSessions.createCustomerVerification(record.checkout_session_id!,{purpose,channel,...(address?{email:address}:{})} as CreateCheckoutSessionCustomerVerificationRequestInput,auth.checkout(record,key));
       const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits,...(address?{requested_email:address}:{})};checkouts.saveDetails(record,details);
     });
-  }catch(error){throw verificationRefusal(error,{confirming,channel});}
+  }catch(error){throw verificationRefusal(error,{confirming,channel,purpose});}
 });
 
 /** Flint refuses a code request or a saved-card confirmation with shared codes; the channel and purpose tell the cases apart. */
-function verificationRefusal(error:unknown,{confirming,channel}:{confirming:boolean;channel:string}){
+function verificationRefusal(error:unknown,{confirming,channel,purpose}:{confirming:boolean;channel:string;purpose:string}){
   if(condition(error)!=='ACTION_NOT_ALLOWED')return error;
   const reason=facts(error).reason;
+  if(purpose==='identify_customer'){
+    // Flint offers this code only while the order has no customer and the credential acts for none.
+    if(reason==='already_applied')return new LocalError('LOYALTY_SIGN_IN_REQUIRED',409);
+    if(reason==='not_offered')return new LocalError('LOYALTY_CONFIRM_UNAVAILABLE',409);
+  }
   if(reason==='not_offered')return new LocalError(channel==='sms'?'CUSTOMER_VERIFICATION_TEXT_UNAVAILABLE':'PAYMENT_METHOD_SAVE_EMAIL_UNAVAILABLE',409);
   if(confirming&&reason==='unsupported_state')return new LocalError('PAYMENT_METHOD_SAVE_NOT_PENDING',409);
   if(confirming&&reason==='status_not_reached')return new LocalError('PAYMENT_METHOD_SAVE_NOT_READY',409);
@@ -87,6 +94,8 @@ export const postVerificationConfirm=job(async ctx=>{
     const details=checkouts.details(record);if(!details.verification)throw new LocalError('INVALID_CUSTOMER_ACCOUNT_REQUEST');
     const verified=await client.checkoutSessions.confirmCustomerVerification(record.checkout_session_id!,context.customer_verification_id!,{code},auth.checkout(record,key));
     if(verified.checkout_auth_token)store.run('UPDATE checkouts SET checkout_auth_token=? WHERE checkout_ref=?',verified.checkout_auth_token,record.checkout_ref);
+    // An emailed code makes the new credential act for the buyer's customer, which lets it spend their points.
+    if(verified.checkout_auth_token&&details.verification.channel!=='sms')details.identified={email:details.verification.requested_email??null,checkout_session_id:record.checkout_session_id!};
     delete details.verification;checkouts.saveDetails(record,details);
   });
 });
@@ -109,6 +118,42 @@ export const postDiscountRemove=job(async ctx=>{
     const details=checkouts.details(record);delete details.delivery_selection;delete details.delivery_quote;checkouts.notice(record,'delivery_released');checkouts.saveDetails(record,details);
   });
 });
+
+/** Applies a loyalty reward. Only a signed-in buyer on their own order, or a guest who confirmed their email here, can. */
+export const postLoyaltyApply=job(async ctx=>{
+  const {client,checkouts,loyalty}=ctx.rt;
+  await rate(ctx,'loyalty',10,10*60_000);
+  const rewardId=text((await ctx.body()).loyalty_reward_id,100);if(!/^lyr_[0-9A-HJKMNP-TV-Z]{26}$/.test(rewardId))throw new LocalError('INVALID_INPUT');
+  await checkouts.mutate(ref(ctx),'loyalty_apply',{loyalty_reward_id:rewardId},async(record,key)=>{
+    const buyer=await loyaltyBuyerFor(ctx,record);
+    await client.orders.applyDiscount(record.order_id!,{loyalty_reward:{loyalty_reward_id:rewardId}},loyalty.authFor(buyer,record,key));
+    // Like a discount code, a reward reprices the order, and Flint asks for delivery to be chosen again.
+    if(checkouts.details(record).delivery_selection)checkouts.notice(record,'reward_delivery_released');
+  });
+});
+
+/** Removes the reward the buyer applied, which releases its points. */
+export const postLoyaltyRemove=job(async ctx=>{
+  const {client,checkouts,loyalty,payments}=ctx.rt;
+  const discountId=text((await ctx.body()).order_discount_id,100);
+  await checkouts.mutate(ref(ctx),'loyalty_remove',{order_discount_id:discountId},async(record,key)=>{
+    const order=await payments.read(record);
+    if(!order.discounts?.some(discount=>discount.order_discount_id===discountId&&discount.source==='loyalty_reward'))throw new LocalError('NOT_FOUND',404);
+    const buyer=await loyaltyBuyerFor(ctx,record);
+    await client.orders.removeDiscounts(record.order_id!,{order_discount_ids:[discountId]},loyalty.authFor(buyer,record,key));
+    if(checkouts.details(record).delivery_selection)checkouts.notice(record,'reward_delivery_released');
+  });
+});
+
+async function loyaltyBuyerFor(ctx:RouteContext,record:CheckoutRecord){
+  const {checkouts,loyalty,payments}=ctx.rt;
+  const details=checkouts.details(record);
+  const identified=details.identified?.checkout_session_id===record.checkout_session_id?details.identified:undefined;
+  const buyer=loyalty.buyer({record,order:await payments.read(record),user:ctx.user,confirmedEmail:identified?(identified.email??'confirmed'):null});
+  if(buyer==='not_offered')throw new LocalError('LOYALTY_NOT_OFFERED',409);
+  if(buyer==='guest')throw new LocalError('LOYALTY_VERIFICATION_REQUIRED',409);
+  return buyer;
+}
 
 export const postDeliveryQuote=job(async ctx=>{
   const {client,auth,checkouts}=ctx.rt;const input=await ctx.body();

@@ -1,6 +1,6 @@
 import type {RequestOptions} from '@flintpay/node';
 import type {CheckoutRecord} from '../store/db.ts';
-type ReadOptions<M extends 'merchant'|'customer'|'checkout'>=Omit<RequestOptions<M>,'idempotencyKey'>&{idempotencyKey?:never};
+export type ReadOptions<M extends 'merchant'|'customer'|'checkout'>=Omit<RequestOptions<M>,'idempotencyKey'>&{idempotencyKey?:never};
 type KeyedOptions<M extends 'merchant'|'customer'|'checkout'>=Omit<RequestOptions<M>,'idempotencyKey'>&{idempotencyKey:string};
 
 // Writes send one attempt: the action journal replays them with their saved key and body.

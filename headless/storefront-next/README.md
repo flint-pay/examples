@@ -1,8 +1,8 @@
 # Headless storefront (Next.js)
 
-The [headless storefront](../storefront/) rebuilt with the Next.js App Router. It is the same fictional coffee roaster, Cedar & Stone, with the same features: a catalog, a cart, and an embedded checkout on your domain with delivery or pickup, discount codes, gift cards (including the gift card check), tips, saved cards, digital wallets, ACH debit, Affirm, and subscription signup with free trials. Flint hosts no part of the checkout.
+The [headless storefront](../storefront/) rebuilt with the Next.js App Router. It is the same fictional coffee roaster, Cedar & Stone, with the same features: a catalog, a cart, and an embedded checkout on your domain with delivery or pickup, discount codes, gift cards (including the gift card check), tips, saved cards, digital wallets, ACH debit, Affirm, and subscription signup with free trials. It adds [loyalty](#loyalty): buyers earn beans on paid orders and spend them on rewards at checkout. Flint hosts no part of the checkout.
 
-This example uses `@flintpay/node` 8.0.0-beta.15 and runs in test mode only.
+This example uses `@flintpay/node` 8.0.0-beta.17 and runs in test mode only.
 
 A payment that needs the buyer to do something more arrives as one pending action, a closed union on `type`: a `url` action is a top-level redirect to the Flint-hosted page, and a `stripe` action runs Stripe.js `handleNextAction`. The buyer returns through `/checkout/[ref]/return`, which only reads the payment. See the [storefront README](../storefront/README.md#credential-boundary).
 
@@ -32,13 +32,37 @@ The same as the [Hono storefront](../storefront/README.md#requirements): Node.js
 cp .env.example .env     # add FLINT_API_KEY and FLINT_SANDBOX_ID
 npm ci
 npm run setup            # dry run: prints what would be created
-npm run setup -- --apply # creates the sample catalog and checkout settings
+npm run setup -- --apply # creates the sample catalog, Bean Club, and checkout settings
 npm run dev
 ```
 
-Open http://localhost:4300. The setup script is the same as the Hono example's, so a sandbox set up by either works for both.
+Open http://localhost:4300. The setup script is the Hono example's plus Bean Club, so a sandbox set up by either works for both.
 
 For production, `npm run build && npm start`. Serve it over HTTPS and see [Before production](../storefront/README.md#before-production).
+
+## Loyalty
+
+Setup creates Bean Club, a loyalty program whose points are called beans: 1 bean for each $1 of goods on a paid order, 250 beans for joining, and two rewards, $5 off for 250 beans and $10 off for 450. Customers join on their first paid order, so a first order earns enough for $5 off the next one. Flint runs the program: it posts points after payment, holds them while a payment is in progress, and takes them back after a refund. See [Loyalty points and rewards](https://developers.withflintpay.com/docs/guides/loyalty).
+
+| Where | What the buyer sees |
+| --- | --- |
+| Home and product pages | How beans work, built from the program and its rewards |
+| Checkout summary | What the order earns, from the order's `loyalty.estimated_points` |
+| Checkout, "Use your beans" | The buyer's balance and the rewards from `POST /v1/loyalty-reward-previews`, with Use and Remove |
+| Confirmation | What the order earned, from `loyalty.earned_points` once Flint posts it, and the new balance for a signed-in buyer |
+| Header and Rewards page (signed in) | Balance, the reward catalog, and recent activity, read from `/v1/me` with a customer session |
+
+Who can spend points decides which credential the server uses:
+
+- **A signed-in buyer** whose account is linked to the order's customer. The server applies the reward with its API key, which charges the order's customer.
+- **A guest who confirmed their email** with an `identify_customer` code in this checkout. Flint lets only the checkout credential that confirmation returned spend that customer's points.
+- **Anyone else** sees one line offering to sign in or confirm their email. Rewards never apply to subscription signups.
+
+Loyalty is optional. With no active program, or a key without `commerce.loyalty.read`, the store looks and works as it does without it. To use it, the key needs `commerce.loyalty.read` (program, rewards, and previews), `commerce.orders.write` (applying rewards), and `customers.sessions.write` (customer sessions for the header balance and the Rewards page); setup also needs `commerce.loyalty.write`. If the sandbox already runs another program, setup leaves it alone and the store shows that program.
+
+## Demo email limits
+
+A sandbox that hasn't gone live emails at most 10 distinct addresses outside your team each UTC day, counting receipts and verification codes. The store says so by the email field, the confirmation page is a full receipt (items, delivery, totals, payment method, and order number), and when Flint won't send a code (`LIMIT_REACHED` with reason `sandbox_email_recipients`) the page suggests a different email as a new buyer, which needs no code.
 
 ## Running with the account example
 
@@ -55,7 +79,9 @@ Rate limits use the address the nearest proxy appends to `X-Forwarded-For`. Behi
 | `npm run check` | Type check and unit tests for the server modules |
 | `STOREFRONT_ACCEPTANCE=1 npm run test:browser` | Browser journeys against a running copy of this app, a sandbox, and Stripe test mode |
 
-The browser journeys are the Hono example's staging acceptance specs, with the same steps and assertions: browsing and the cart, card payments, declines, 3D Secure, an interrupted payment, a lost pay response, a double click on Pay, pickup with a tip, discounts, and subscriptions with and without a trial. Set `STOREFRONT_BUYER_EMAIL` to an inbox you control if you want to read the emails they cause. The subscription signups use a new `@example.com` address each run, because signing up with an existing customer's email asks for an emailed code first; a separate spec checks that code step. Flint's [card-testing limits](https://developers.withflintpay.com/docs/guides/risk-controls#card-testing) allow 3 unsuccessful payments per card per hour, so the decline and 3D Secure journeys pass about three runs an hour; after that, pay returns `429` until the hour passes. Playwright needs a browser: `npx playwright install chromium`.
+The loyalty journeys need an active program, such as the one setup creates. SF-30 checks what a guest sees. SF-31 pays a first order as a new buyer, confirms the email with a code on the second, spends 250 beans for $5 off, and pays; it runs only when you set `STOREFRONT_LOYALTY_EMAIL` to an address in an inbox you control with `{run}` where each run's unique part goes, and `STOREFRONT_CODE_COMMAND` to a shell command that prints the code emailed to `$EMAIL` after `$SINCE`.
+
+The other browser journeys are the Hono example's staging acceptance specs, with the same steps and assertions: browsing and the cart, card payments, declines, 3D Secure, an interrupted payment, a lost pay response, a double click on Pay, pickup with a tip, discounts, and subscriptions with and without a trial. Set `STOREFRONT_BUYER_EMAIL` to an inbox you control if you want to read the emails they cause. The subscription signups use a new `@example.com` address each run, because signing up with an existing customer's email asks for an emailed code first; a separate spec checks that code step. Flint's [card-testing limits](https://developers.withflintpay.com/docs/guides/risk-controls#card-testing) allow 3 unsuccessful payments per card per hour, so the decline and 3D Secure journeys pass about three runs an hour; after that, pay returns `429` until the hour passes. Playwright needs a browser: `npx playwright install chromium`.
 
 ## Test cards
 

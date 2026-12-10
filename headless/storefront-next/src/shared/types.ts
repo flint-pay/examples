@@ -3,6 +3,8 @@
 // only the fields a view uses, so the app can pass the SDK objects through.
 // Everything is optional where the Flint schema marks it optional.
 
+import type { CheckoutLoyalty } from './loyalty.ts';
+
 export type Money = { amount: string; currency: string };
 
 export interface GiftChallengeView {
@@ -188,7 +190,12 @@ export type Order = {
     customer_facing_name?: string;
     promotion_code?: string;
     applied_money: Money | null;
+    /** `promotion`, `manual`, or `loyalty_reward`. */
+    source?: string;
+    loyalty_reward_id?: string | null;
+    loyalty_points?: number | null;
   }[];
+  loyalty?: { estimated_points: number | null; earned_points: number | null; can_apply_reward: boolean; points_name: { singular: string; plural: string } } | null;
   gift_cards?: { gift_card_id: string; last4: string; available_money: Money | null }[];
   gift_card_tender_enabled?: boolean;
   gift_card_estimate?: {
@@ -198,7 +205,7 @@ export type Order = {
     gift_cards: { gift_card_id: string; amount_money: Money | null }[];
   } | null;
   gift_card_settlements?: { amount_money: Money | null; last4?: string }[];
-  payment_intents?: { payment_intent_id: string; status?: string; payment_source?: { type?: string } | null }[];
+  payment_intents?: { payment_intent_id: string; status?: string; payment_source?: { type?: string; card?: { brand: string } | null } | null }[];
   tax?: {
     status: string;
     enabled: boolean;
@@ -426,6 +433,8 @@ export type CheckoutState = {
   approved_outstanding_money: Money | null;
   /** Full US billing address the buyer gave for tax. The app keeps it to prefill the form. */
   billing_address?: Address | null;
+  /** Points the order earns and the buyer can spend. Absent while the store runs no loyalty program. */
+  loyalty?: CheckoutLoyalty | null;
   /** Optional app-owned buyer details the server keeps outside Flint. */
   buyer?: { name?: string; email_locked?: boolean; signed_in_email?: string } | null;
 };

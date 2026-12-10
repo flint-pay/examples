@@ -8,9 +8,9 @@ export function cartName(count: number): string {
   return count === 1 ? copy.nav.cartNameOne : fill(copy.nav.cartName, { count });
 }
 
-type HeaderProps = { storeName: string; user: { name: string; email: string } | null; cartCount: number; accountOrigin: string | null };
+type HeaderProps = { storeName: string; user: { name: string; email: string } | null; cartCount: number; accountOrigin: string | null; points?: { count: string; unit: string } | null };
 
-export function SiteHeader({ storeName, user, cartCount, accountOrigin }: HeaderProps) {
+export function SiteHeader({ storeName, user, cartCount, accountOrigin, points }: HeaderProps) {
   return (
     <header className="site-header">
       <div className="wrap header-row">
@@ -22,6 +22,7 @@ export function SiteHeader({ storeName, user, cartCount, accountOrigin }: Header
           <ul className="nav-list">
             <li className="nav-secondary"><Link className="nav-link" href="/#shop">{copy.nav.shop}</Link></li>
             <li className="nav-secondary"><Link className="nav-link" href="/#coffee-club">{copy.nav.club}</Link></li>
+            {points ? <li><Link className="nav-link nav-points" href="/rewards" aria-label={fill(copy.loyalty.headerBalanceLabel, { points: `${points.count} ${points.unit}` })} data-testid="sf-nav-points">{points.count}<span className="nav-points-unit">{points.unit}</span></Link></li> : null}
             {accountOrigin ? <li><a className="nav-link" href={accountOrigin} data-testid="sf-nav-account">{copy.nav.account}</a></li> : null}
             {user ? (
               <li>

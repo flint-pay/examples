@@ -43,6 +43,7 @@ const bodyHash=(body:unknown)=>createHash('sha256').update(JSON.stringify(body))
 export function pickupLocations(preview?:PickupPreview){
   return preview?.locations.map((location,index)=>({delivery_option_id:location.location_id,delivery_method_id:location.delivery_method_ids[0]!,name:location.name,type:'pickup',amount_money:null,delivery_choice_group_id:'pickup_locations',availability_status:'ready',display_position:index,distance_meters:location.distance_meters,pickup:{location:{location_id:location.location_id,name:location.name,address:location.address}}}));
 }
+type CheckoutSessionCreateInput=Parameters<Client['checkoutSessions']['create']>[0];
 export class Checkouts {
   client:Client;auth:Auth;store:Store;identity:IdentityStore;config:Config;sandboxId:string;carts:Carts;payments:PaymentEngine;
   constructor(client:Client,auth:Auth,store:Store,identity:IdentityStore,config:Config,sandboxId:string,carts:Carts,payments:PaymentEngine){Object.assign(this,{client,auth,store,identity,config,sandboxId,carts,payments});this.client=client;this.auth=auth;this.store=store;this.identity=identity;this.config=config;this.sandboxId=sandboxId;this.carts=carts;this.payments=payments;}
@@ -80,7 +81,7 @@ export class Checkouts {
   }
   async launch(record:CheckoutRecord,customerId?:string,replaceCurrent=true):Promise<CheckoutRecord>{
     // An order session acts for the order's customer, so only a plan signup names the customer here.
-    const common={surface:'headless' as const,page_origin:this.config.appOrigin,buyer_fields:{require_email:true as const},expiration:{expires_in_seconds:this.config.checkoutTtl},payment_return_url:`${this.config.appOrigin}/checkout/${record.checkout_ref}/return`,external_reference_id:record.checkout_ref};
+    const common={surface:'headless' as const,page_origin:this.config.appOrigin,buyer_fields:{require_email:true as const},expires_in_seconds:this.config.checkoutTtl,payment_return_url:`${this.config.appOrigin}/checkout/${record.checkout_ref}/return`,external_reference_id:record.checkout_ref} satisfies Partial<CheckoutSessionCreateInput>;
     // Tips are offered on pickup orders. The checkout credential can set only the tips the session offers, and tipping
     // is off by default, so the session names the presets the page shows instead of inheriting the business's settings.
     const tip={enabled:true,tip_percent_options:[...TIP_PERCENTS],custom_tip_enabled:true};

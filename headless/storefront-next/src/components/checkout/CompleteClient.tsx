@@ -26,6 +26,23 @@ export function CompletePoller() {
   return <p className="visually-hidden" role="status">{stalled ? message('still_confirming') : ''}</p>;
 }
 
+/**
+ * Flint posts points seconds after payment, outside the payment itself. While the order's earned points are still
+ * unknown, the confirmation re-renders every 3 seconds for up to 45 seconds, then keeps the estimate.
+ */
+export function EarnedPoller() {
+  const router = useRouter();
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      if (Date.now() - started >= 45_000) { window.clearInterval(timer); return; }
+      router.refresh();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [router]);
+  return null;
+}
+
 export function ReceiptButton({ checkoutRef, email, csrf }: { checkoutRef: string; email: string; csrf: string }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ text: string; state: 'sent' | 'error' } | null>(null);

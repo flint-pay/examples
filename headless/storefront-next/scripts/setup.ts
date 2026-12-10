@@ -1,4 +1,4 @@
-import type {Client,CreateProductRequestInput,CreateDeliveryMethodRequestInput,CreatePromotionRequestInput,Product,Location,DeliveryMethod,DeliveryLocationSet,SubscriptionPlan,Promotion,PromotionCode} from '@flintpay/node';
+import type {Client,CreateProductRequestInput,CreateDeliveryMethodRequestInput,CreatePromotionRequestInput,CreateLoyaltyProgramRequestInput,CreateLoyaltyRewardRequestInput,Product,Location,DeliveryMethod,DeliveryLocationSet,SubscriptionPlan,Promotion,PromotionCode,LoyaltyProgram,LoyaltyReward} from '@flintpay/node';
 import {SdkError} from '@flintpay/node';
 import {mkdirSync,writeFileSync,chmodSync,existsSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
@@ -56,14 +56,23 @@ export function owned<T extends {metadata?:Record<string,string>}>(rows:T[],slug
   return matches[0];
 }
 async function collect<T>(rows:AsyncIterable<T>):Promise<T[]>{const result:T[]=[];for await(const row of rows)result.push(row);return result;}
-type Snapshot={locations:Location[];sets:DeliveryLocationSet[];methods:DeliveryMethod[];products:Product[];plans:SubscriptionPlan[];promotions:Promotion[]};
+type Snapshot={locations:Location[];sets:DeliveryLocationSet[];methods:DeliveryMethod[];products:Product[];plans:SubscriptionPlan[];promotions:Promotion[];programs:LoyaltyProgram[];rewards:LoyaltyReward[]};
 async function inventory(client:Client,auth:Auth):Promise<Snapshot>{
   const [locations,sets,methods,products,plans,promotions]=await Promise.all([
     collect(client.locations.listItems({page_size:100},auth.merchant())),collect(client.deliveryLocationSets.listItems({page_size:100},auth.merchant())),
     collect(client.deliveryMethods.listItems({page_size:100},auth.merchant())),collect(client.products.listItems({page_size:100},auth.merchant())),
     collect(client.subscriptionPlans.listItems({page_size:100},auth.merchant())),collect(client.promotions.listItems({page_size:100},auth.merchant()))
   ]);
-  return {locations,sets,methods,products,plans,promotions};
+  // Loyalty is optional: a key without the loyalty scopes still sets up the rest of the store.
+  const [programs,rewards]=await Promise.all([
+    collect(client.loyaltyPrograms.listItems({status:['active','inactive'],page_size:100},auth.merchant())).catch(loyaltyUnavailable),
+    collect(client.loyaltyRewards.listItems({status:['active','inactive'],page_size:100},auth.merchant())).catch(loyaltyUnavailable)
+  ]);
+  return {locations,sets,methods,products,plans,promotions,programs,rewards};
+}
+function loyaltyUnavailable(error:unknown):never[]{
+  if(error instanceof SdkError&&[401,403].includes(error.status??0)){console.warn(`Skipping loyalty: the API key can't read loyalty (${error.code}). Add commerce.loyalty.read and commerce.loyalty.write to set up Bean Club.`);return [];}
+  throw error;
 }
 type Probe={name:string;idempotency_key:string;resource_id:string|null};
 async function probe<T>(store:Store,name:string,create:(key:string)=>Promise<T>,id:(response:T)=>string,cleanup:(id:string,key:string)=>Promise<unknown>,unavailable:(error:SdkError)=>boolean):Promise<boolean>{
@@ -79,23 +88,45 @@ async function probe<T>(store:Store,name:string,create:(key:string)=>Promise<T>,
     throw error;
   }
 }
-// @flintpay/node 8.0.0-beta.16 and earlier still describe checkout.default_delivery_method_ids, which the API replaced
-// with checkout.default_delivery_methods, and they refuse the new field. Until the SDK carries it, setup reads and writes
-// the settings over HTTP with the same live-mode and sandbox guards as the SDK client.
 export type DefaultDeliveryMethods={mode:'all_active'}|{mode:'listed';delivery_method_ids:string[]};
-type CheckoutSettings={default_delivery_methods?:DefaultDeliveryMethods|null;enabled_payment_options?:string[]};
-type Settings={version:number;checkout?:CheckoutSettings};
 export function checkoutDefaults(methodIds:string[],enabled:PaymentOption[]){
   return {default_delivery_methods:{mode:'listed' as const,delivery_method_ids:methodIds},enabled_payment_options:enabled};
 }
-async function settingsRequest(config:{apiBaseUrl:string;apiKey:string;sandboxGuard?:string},method:'GET'|'PATCH',body?:unknown,idempotencyKey?:string):Promise<Settings>{
-  const response=await fetch(`${config.apiBaseUrl}/v1/settings`,{method,headers:{Authorization:`Bearer ${config.apiKey}`,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{}),...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},...(body?{body:JSON.stringify(body)}:{})});
-  if(response.headers.get('Flint-Mode')==='live')throw new Error('Live API responses are refused');
-  const sandbox=response.headers.get('Flint-Sandbox-Id');
-  if(config.sandboxGuard&&sandbox&&sandbox!==config.sandboxGuard)throw new Error('Sandbox identity guard failed');
-  const json=await response.json().catch(()=>null) as {data?:Settings;error?:{code?:string};request_id?:string}|null;
-  if(!response.ok||!json?.data)throw new Error(`Setup failed: settings ${method} returned ${json?.error?.code??response.status}${json?.request_id?` (request ${json.request_id})`:''}`);
-  return json.data;
+// Bean Club: 1 bean per $1 of goods on paid orders, 250 beans for joining, and two rewards. A first order earns
+// enough to redeem on the second. Customers join on their first paid order, Flint's default.
+export function loyaltyProgramInput():CreateLoyaltyProgramRequestInput{
+  return {name:'Bean Club',status:'inactive',points_name:{singular:'bean',plural:'beans'},automatic_enrollment_enabled:true,
+    earning_rules:[{type:'spend',points:1,spend_money:{amount:'100',currency:'USD'}},{type:'enrollment',points:250}],metadata:metadata('bean-club')};
+}
+export const loyaltyRewardItems=[
+  {slug:'reward-5-off',name:'$5 off your order',points_cost:250,amount:'500'},
+  {slug:'reward-10-off',name:'$10 off your order',points_cost:450,amount:'1000'}
+] as const;
+export function loyaltyRewardInput(programId:string,item:typeof loyaltyRewardItems[number]):CreateLoyaltyRewardRequestInput{
+  return {loyalty_program_id:programId,name:item.name,points_cost:item.points_cost,type:'discount',discount:{application_method:{type:'amount_off',amount_off_money:{amount:item.amount,currency:'USD'}}},metadata:metadata(item.slug)};
+}
+/** Creates Bean Club and its rewards, then switches it on. A program this setup didn't create is left alone. */
+async function setupLoyalty(client:Client,auth:Auth,existing:Snapshot,apply:boolean,key:(resource:string)=>string):Promise<string>{
+  const ours=owned(existing.programs,'bean-club');
+  const other=existing.programs.find(program=>program!==ours);
+  if(!ours&&other){console.info(`Keep loyalty program ${other.name}: this sandbox already runs one, and it isn't Bean Club. The store shows it as it is.`);return 'another program';}
+  const input=loyaltyProgramInput();
+  if(ours)console.info(`Keep bean-club: already tagged as ${catalog}.`);
+  else console.info(`${apply?'Create':'Would create'} bean-club: ${JSON.stringify(input)}`);
+  let program=ours??(apply?await client.loyaltyPrograms.create(input,auth.merchant(key('bean-club'))):undefined);
+  const programId=program?.loyalty_program_id??'<bean club program>';
+  for(const item of loyaltyRewardItems){
+    const reward=owned(existing.rewards.filter(row=>row.loyalty_program_id===programId),item.slug);
+    const rewardInput=loyaltyRewardInput(programId,item);
+    if(reward){console.info(`Keep ${item.slug}: already tagged as ${catalog}.`);if(reward.status!=='active')console.info(`${item.slug} is ${reward.status}. Activate it in the dashboard to offer it.`);continue;}
+    console.info(`${apply?'Create':'Would create'} ${item.slug}: ${JSON.stringify(rewardInput)}`);
+    if(apply&&program)await client.loyaltyRewards.create(rewardInput,auth.merchant(key(item.slug)));
+  }
+  if(!program||program.status==='inactive'){
+    console.info(`${apply?'Switch':'Would switch'} Bean Club on: status active.`);
+    if(apply&&program)program=await client.loyaltyPrograms.update(program.loyalty_program_id,{status:'active',expected_version:program.version},auth.merchant(key(`bean-club-active-${program.version}`)));
+  }
+  return program?.status==='active'?'active':apply?program?.status??'not created':'run --apply';
 }
 export function affirmReady(capabilities:readonly {capability:string;status:string}[]):boolean{return capabilities.some(capability=>capability.capability==='accept_affirm_payments'&&capability.status==='ready');}
 export async function setup(args:string[]=process.argv.slice(2)){
@@ -106,7 +137,7 @@ export async function setup(args:string[]=process.argv.slice(2)){
   const store=new Store(resolve(dirname(config.appDatabasePath),'setup.sqlite'));
   store.db.exec('CREATE TABLE IF NOT EXISTS setup_probes(name TEXT PRIMARY KEY,idempotency_key TEXT NOT NULL,resource_id TEXT); CREATE TABLE IF NOT EXISTS setup_readiness(sandbox_id TEXT PRIMARY KEY,ach INTEGER NOT NULL,affirm INTEGER NOT NULL,tax INTEGER NOT NULL,checked_at INTEGER NOT NULL)');
   try{await store.locked(`setup:${ready.sandboxId}`,async()=>{
-    const existing=await inventory(client,auth);const settings=await settingsRequest(config,'GET');
+    const existing=await inventory(client,auth);const settings=await client.settings.get(undefined,auth.merchant());
     const existingPromotion=owned(existing.promotions,'welcome10');
     validateWelcomeCodes(await collect(client.promotionCodes.listItems({code:'WELCOME10',page_size:100},auth.merchant())),existingPromotion?.promotion_id);
     const affirm=affirmReady((await client.merchant.get(undefined,auth.merchant())).readiness.capabilities);
@@ -140,6 +171,7 @@ export async function setup(args:string[]=process.argv.slice(2)){
       console.info(`${apply?'Create':'Would create'} promotion code WELCOME10.`);
       if(apply&&promotion)await client.promotionCodes.create({promotion_id:promotion.promotion_id,code:'WELCOME10',metadata:metadata('welcome10')},auth.merchant(key('welcome10-code')));
     }
+    const loyalty=await setupLoyalty(client,auth,existing,apply,key);
     const checkedAffirm=affirm&&(check||!!last?.affirm&&last.checked_at>Date.now()-24*60*60_000);
     const enabled=[...new Set([...(settings.checkout?.enabled_payment_options??[]).filter(option=>!['ach_debit','affirm'].includes(option)),'card','apple_pay','google_pay',...(ach?['ach_debit']:[]),...(checkedAffirm?['affirm']:[])])];
     const checkout=checkoutDefaults(apply?methodIds:['<standard shipping>','<roastery pickup>'],enabled as PaymentOption[]);
@@ -149,11 +181,11 @@ export async function setup(args:string[]=process.argv.slice(2)){
       const snapshotPath=resolve(dirname(config.appDatabasePath),`setup-checkout-${ready.sandboxId}.json`);mkdirSync(dirname(snapshotPath),{recursive:true,mode:0o700});
       if(!existsSync(snapshotPath)){writeFileSync(snapshotPath,JSON.stringify({sandbox_id:ready.sandboxId,checkout:settings.checkout,version:settings.version},null,2),{mode:0o600});chmodSync(snapshotPath,0o600);}
       const settingsInput={checkout,expected_version:settings.version};const settingsHash=createHash('sha256').update(JSON.stringify(settingsInput)).digest('hex').slice(0,24);
-      await settingsRequest(config,'PATCH',settingsInput,key(`settings-${settingsHash}`));
+      await client.settings.update(settingsInput,auth.merchant(key(`settings-${settingsHash}`)));
       console.info(`Previous checkout settings saved to ${snapshotPath}.`);
     }
     const domains=await collect(client.paymentMethodDomains.listItems({page_size:100},auth.merchant()));
-    console.table({cards:{ready:ready.cards},Affirm:{ready:affirm?'enabled':'unavailable'},ACH:{ready:ach?'probe passed':check?'unavailable':'run --check'},automatic_tax:{ready:tax?'probe passed':check?'connection required':'run --check'},delivery_methods:{ready:methodIds.length===2?'configured':apply?'created':'run --apply'},catalog:{ready:existing.products.filter(row=>row.metadata?.example_catalog===catalog).length===catalogProducts.length?'configured':apply?'created':'run --apply'},payment_method_domain:{ready:domains.some(domain=>domain.domain_name===new URL(config.appOrigin).hostname)?'registered':'register an HTTPS domain for wallets'}});
+    console.table({cards:{ready:ready.cards},Affirm:{ready:affirm?'enabled':'unavailable'},ACH:{ready:ach?'probe passed':check?'unavailable':'run --check'},automatic_tax:{ready:tax?'probe passed':check?'connection required':'run --check'},delivery_methods:{ready:methodIds.length===2?'configured':apply?'created':'run --apply'},catalog:{ready:existing.products.filter(row=>row.metadata?.example_catalog===catalog).length===catalogProducts.length?'configured':apply?'created':'run --apply'},loyalty:{ready:loyalty},payment_method_domain:{ready:domains.some(domain=>domain.domain_name===new URL(config.appOrigin).hostname)?'registered':'register an HTTPS domain for wallets'}});
     if(!apply)console.info('Dry run complete. Use npm run setup -- --apply to create resources and update sandbox checkout settings.');
   });}finally{store.close();}
 }

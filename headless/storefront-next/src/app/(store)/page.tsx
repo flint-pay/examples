@@ -3,6 +3,7 @@ import { copy, fill } from '@/shared/copy.ts';
 import { planBilling, plain, priceLabel, productKicker } from '@/shared/catalog.ts';
 import type { CatalogItem, PlanItem } from '@/shared/types.ts';
 import { pageVisitor } from '@/server/session.ts';
+import { howItWorks } from '@/shared/loyalty.ts';
 import { noticesFrom } from '@/server/page-notices.ts';
 import { Notice, Notices, productImage } from '@/components/ui.tsx';
 import { CheckIcon, ClockIcon, LeafIcon, TruckIcon } from '@/components/icons.tsx';
@@ -10,7 +11,9 @@ import { CheckIcon, ClockIcon, LeafIcon, TruckIcon } from '@/components/icons.ts
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export default async function HomePage({ searchParams }: Props) {
-  const { rt } = await pageVisitor('/');
+  const { rt, user } = await pageVisitor('/');
+  const beans = howItWorks(await rt.loyalty.summary());
+  const signedIn = rt.identity.isBound(user, rt.preflight.sandboxId);
   const notices = noticesFrom(await searchParams, ['signed_out', 'email_confirmed', 'email_confirmed_linked']);
   let products: CatalogItem[] = [];
   let plans: PlanItem[] = [];
@@ -44,6 +47,12 @@ export default async function HomePage({ searchParams }: Props) {
             <li><TruckIcon />{copy.home.pointShipping}</li>
             <li><ClockIcon />{copy.home.pointPickup}</li>
           </ul>
+          {beans ? (
+            <div className="beans-band" data-testid="sf-beans-line">
+              <p><strong>{copy.loyalty.homeHeading}.</strong> {beans}</p>
+              {signedIn ? <Link className="button-link" href="/rewards">{copy.loyalty.rewardsLink}</Link> : null}
+            </div>
+          ) : null}
         </div>
         <div className="hero-art"><img src={productImage(featured?.slug)} alt="" width={640} height={480} /></div>
       </section>
