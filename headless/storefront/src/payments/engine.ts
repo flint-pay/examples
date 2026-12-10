@@ -35,8 +35,8 @@ export function acceptedAllocation(order:Order):OrderGiftCardAllocationAcceptanc
   if(!estimate?.can_pay||estimate.gift_card_money.currency!=='USD'||estimate.processor_money.currency!=='USD'||estimate.gift_cards.some(card=>card.amount_money.currency!=='USD'))throw new LocalError('GIFT_CARD_ALLOCATION_CHANGED',409);
   return {order_version:estimate.order_version,gift_card_money:{amount:estimate.gift_card_money.amount,currency:'USD'},processor_money:{amount:estimate.processor_money.amount,currency:'USD'},gift_cards:estimate.gift_cards.map(card=>({gift_card_id:card.gift_card_id,amount_money:{amount:card.amount_money.amount,currency:'USD'}}))};
 }
-// A zero-dollar trial is financially paid before its card is set up. The
-// subscription ID is the authoritative proof that signup finished.
+// A signup order can read paid shortly before Flint attaches its subscription.
+// The subscription ID, not the payment status, shows that signup finished.
 export function paymentComplete(order:SourcedOrder):boolean{
   return order.payment_status==='paid'&&(!order.subscription_plan_id||!!order.subscription_id);
 }
