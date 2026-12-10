@@ -104,6 +104,7 @@ The [Hono example's limitations](../storefront/README.md#limitations) apply here
 
 - The checkout page needs JavaScript to take a payment, as the Hono example's does. Browsing, adding to the cart, sign-in, and starting checkout work without it.
 - Run one server process. The action journal and payment locks live in local SQLite.
+- A guest's confirmed email belongs to one checkout session. If the app replaces the session after the guest applied a reward, for example when the checkout is refreshed, the new session isn't confirmed, and Flint can refuse the payment until the guest confirms their email again.
 
 ## Guides
 
