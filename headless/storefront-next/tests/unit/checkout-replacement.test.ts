@@ -266,19 +266,50 @@ test('a reward the server applied for a signed-in buyer stays when the session i
 
 test('a reward already paid for is never taken off',async()=>use(async f=>{
   const removed=withReward(f,true,'redeemed');
-  assert.equal(await f.app.releaseCheckoutRewards(f.record(),f.order),false);
+  assert.equal(await f.app.releaseCheckoutRewards(f.record(),f.order,'reward_released'),false);
   assert.deepEqual(removed,[]);assert.equal(f.app.details(f.record()).checkout_reward,undefined);
 }));
 
 test('a release whose outcome is unknown is sent again with its saved key on the next read',async()=>use(async f=>{
   const removed=withReward(f,true);
   (f.client.orders as unknown as {removeDiscounts:unknown}).removeDiscounts=async()=>{throw new errors.ServerError('lost',{status:503,code:'SERVICE_UNAVAILABLE',outcome:'unknown',details:[]});};
-  await assert.rejects(()=>f.app.releaseCheckoutRewards(f.record(),f.order));
+  await assert.rejects(()=>f.app.releaseCheckoutRewards(f.record(),f.order,'reward_released'));
+  assert.equal(f.app.displayNotices(f.record()).includes('reward_released'),false,'no notice before the release is known to have happened');
   const row=f.store.get<ActionRecord>("SELECT * FROM actions WHERE kind='loyalty_release'")!;
   assert.equal(row.status,'unknown');
   const replay=withReward(f,true);
   await f.app.read('chk_fixture');
   assert.equal(replay[0]?.key,row.idempotency_key);assert.equal(replay[0]?.mode,'merchant');
   assert.equal(f.store.get<ActionRecord>('SELECT * FROM actions WHERE action_id=?',row.action_id)?.status,'succeeded');
+  assert.ok(f.app.displayNotices(f.record()).includes('reward_released'),'the journaled notice shows once the replay succeeds');
+  assert.equal(f.app.details(f.record()).checkout_reward,undefined);
   void removed;
+}));
+
+test('a release after a refused payment leaves no notice: the pay answer explains it',async()=>use(async f=>{
+  const removed=withReward(f,true);
+  assert.equal(await f.app.releaseCheckoutRewards(f.record(),f.order,null),true);
+  assert.equal(removed.length,1);assert.deepEqual(f.app.displayNotices(f.record()),[]);
+  assert.equal(f.app.details(f.record()).delivery_quote,undefined,'the repriced order is quoted again');
+}));
+
+test('signing in mid-checkout takes the reward off before the session closes, so a failed release keeps the open session',async()=>use(async f=>{
+  withReward(f,true);
+  const calls:string[]=[];
+  f.identity.db.prepare("INSERT INTO users(user_id,email,name,password_hash,created_at,email_verified_at,flint_customer_id,flint_sandbox_id,status) VALUES('usr_fixture','buyer@example.com','Buyer','x',0,1,'cus_fixture','sandbox_fixture','active')").run();
+  f.store.run('UPDATE checkouts SET user_id=? WHERE checkout_ref=?','usr_fixture','chk_fixture');
+  const user=f.identity.user('usr_fixture')!;
+  const orders=f.client.orders as unknown as Record<string,unknown>,sessions=f.client.checkoutSessions as unknown as Record<string,unknown>;
+  let failRelease=true;
+  const remove=orders.removeDiscounts as (...args:unknown[])=>Promise<unknown>;
+  orders.removeDiscounts=async(...args:unknown[])=>{calls.push('release');if(failRelease)throw new errors.ServerError('lost',{status:503,code:'SERVICE_UNAVAILABLE',outcome:'unknown',details:[]});return remove(...args);};
+  sessions.close=async()=>{calls.push('close');return {};};
+  orders.update=async(_id:string,body:{customer_id:string})=>{calls.push('bind');f.order.customer_id=body.customer_id;return f.order;};
+  await assert.rejects(()=>f.app.read('chk_fixture',user));
+  assert.deepEqual(calls,['release'],'nothing closed or bound after a failed release');
+  failRelease=false;
+  await f.app.read('chk_fixture',user);
+  assert.deepEqual(calls,['release','release','close','bind']);
+  assert.ok(f.app.displayNotices(f.record()).includes('reward_released_signed_in'));
+  assert.equal(f.app.displayNotices(f.record()).includes('reward_released'),false);
 }));

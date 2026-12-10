@@ -175,11 +175,11 @@ function LoyaltyEarned({ state, balance, poll }: { state: CheckoutState; balance
   // A returning guest collects by linking guest purchases: an account whose email is confirmed with a code does that.
   const rewards = encodeURIComponent('/rewards');
   return (
-    <div className="loyalty-earned" data-testid="sf-loyalty-earned" data-state={said.state === 'estimate' ? 'estimate' : 'earned'} data-points={said.points} data-collect={said.collect}>
+    <div className="loyalty-earned" data-testid="sf-loyalty-earned" data-state={said.state === 'estimate' ? 'estimate' : 'earned'} data-points={said.points} data-collect={Boolean(said.collect)}>
       <p>{said.state === 'earned' ? <strong>{said.text}</strong> : said.text}</p>
       {said.collect ? (
         <p data-testid="sf-loyalty-collect">
-          {copy.loyalty.collect} <a href={`/sign-in?next=${rewards}`}>{copy.loyalty.collectSignIn}</a> · <a href={`/sign-up?next=${rewards}`}>{copy.loyalty.collectSignUp}</a>
+          {said.collect} <a href={`/sign-in?next=${rewards}`}>{copy.loyalty.collectSignIn}</a> · <a href={`/sign-up?next=${rewards}`}>{copy.loyalty.collectSignUp}</a>
         </p>
       ) : null}
       {balance ? <p data-testid="sf-loyalty-new-balance">{fill(copy.loyalty.newBalance, { points: pointsText(balance.points, balance.points_name) })} <a href="/rewards">{copy.loyalty.balanceLink}</a></p> : null}

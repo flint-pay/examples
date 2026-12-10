@@ -119,21 +119,25 @@ export function declineText(option: RewardOption, available: number | null | und
 }
 
 /**
- * What the confirmation says about points. Until Flint decides, the estimate the buyer saw, worded as one. A returning
- * buyer who paid as a guest without confirming their email earns only once their guest purchases are linked to their
- * customer, so a guest is told how to collect instead of being promised points flatly, and never sees "0 beans".
- * Returns null when there is nothing to say.
+ * What the confirmation says about points. Flint decides once whether a paid order earns: `earned_points` is null until
+ * then and the real total after, 0 when it didn't earn. A guest order has no decision until it has a customer, which a
+ * returning buyer who paid without confirming their email gets only when their guest purchases are linked. So until a
+ * decision, a guest sees what the order can earn and how to collect, and is never promised points flatly. A decision of
+ * 0 is final for everyone. Returns null when there is nothing to say.
  */
-export function earnedMessage(loyalty: Pick<CheckoutLoyalty, 'buyer' | 'earned_points' | 'last_estimate' | 'points_name'> | null | undefined, templates: { estimate: string; earned: string; earnedNone: string; earnedNotYet: string } = copy.loyalty): { state: 'estimate' | 'earned' | 'none'; points: number; text: string; collect: boolean } | null {
+export function earnedMessage(loyalty: Pick<CheckoutLoyalty, 'buyer' | 'earned_points' | 'last_estimate' | 'points_name'> | null | undefined, templates: { estimate: string; estimateGuest: string; collect: string; earned: string; earnedNone: string } = copy.loyalty): { state: 'estimate' | 'earned' | 'none'; points: number; text: string; collect: string | null } | null {
   if (!loyalty) return null;
   const name = loyalty.points_name;
-  const known = loyalty.buyer === 'signed_in' || loyalty.buyer === 'confirmed';
   const earned = loyalty.earned_points;
   if (earned === null) {
     const estimate = loyalty.last_estimate ?? 0;
     if (estimate <= 0) return null;
-    return { state: 'estimate', points: estimate, text: fill(templates.estimate, { points: pointsText(estimate, name) }), collect: !known };
+    const known = loyalty.buyer === 'signed_in' || loyalty.buyer === 'confirmed';
+    const points = pointsText(estimate, name);
+    return known
+      ? { state: 'estimate', points: estimate, text: fill(templates.estimate, { points }), collect: null }
+      : { state: 'estimate', points: estimate, text: fill(templates.estimateGuest, { points }), collect: fill(templates.collect, { points: name.plural }) };
   }
-  if (earned > 0) return { state: 'earned', points: earned, text: fill(templates.earned, { points: pointsText(earned, name) }), collect: false };
-  return { state: 'none', points: 0, text: fill(known ? templates.earnedNone : templates.earnedNotYet, { points: name.plural }), collect: !known };
+  if (earned > 0) return { state: 'earned', points: earned, text: fill(templates.earned, { points: pointsText(earned, name) }), collect: null };
+  return { state: 'none', points: 0, text: fill(templates.earnedNone, { points: name.plural }), collect: null };
 }

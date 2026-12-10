@@ -42,13 +42,16 @@ export function applyContact(details:Details,contact:{email?:string|null;phone?:
 }
 export type ReadCheckout={record:CheckoutRecord;session:CheckoutSession;order:SourcedOrder;result:PaymentResult};
 export type MutationContext={order_version?:number;delivery_selection_id:string|null;delivery_quote_id?:string;customer_verification_id?:string};
-const displayNotices=new Set(['reward_released','checkout_refreshed','delivery_released','total_changed','gift_card_changed','affirm_incomplete','payment_action_incomplete','trial_not_started','signed_in_mid_checkout','delivery_requoted','reward_delivery_released']);
+const displayNotices=new Set(['reward_released','reward_released_signed_in','checkout_refreshed','delivery_released','total_changed','gift_card_changed','affirm_incomplete','payment_action_incomplete','trial_not_started','signed_in_mid_checkout','delivery_requoted','reward_delivery_released']);
 
 const bodyHash=(body:unknown)=>createHash('sha256').update(JSON.stringify(body)).digest('hex');
 
 export function pickupLocations(preview?:PickupPreview){
   return preview?.locations.map((location,index)=>({delivery_option_id:location.location_id,delivery_method_id:location.delivery_method_ids[0]!,name:location.name,type:'pickup',amount_money:null,delivery_choice_group_id:'pickup_locations',availability_status:'ready',display_position:index,distance_meters:location.distance_meters,pickup:{location:{location_id:location.location_id,name:location.name,address:location.address}}}));
 }
+/** Which notice a reward release leaves: the checkout restarted, or the buyer signed in. */
+type ReleaseNotice='reward_released'|'reward_released_signed_in';
+type ReleaseJournal={order_discount_ids:string[];notice:ReleaseNotice|null};
 type CheckoutSessionCreateInput=Parameters<Client['checkoutSessions']['create']>[0];
 export class Checkouts {
   client:Client;auth:Auth;store:Store;identity:IdentityStore;config:Config;sandboxId:string;carts:Carts;payments:PaymentEngine;
@@ -181,9 +184,10 @@ export class Checkouts {
       if(this.identity.isBound(user,this.sandboxId)&&order.customer_id!==user.flint_customer_id&&record.user_id===user.user_id){
         if(attemptOpen(order.active_payment_attempt)||unresolved||unresolvedMutation)this.notice(record,'signed_in_mid_checkout');
         else if(session.status==='open'&&record.kind==='order'){
+          // The order's customer changes, so a reward the guest's confirmed credential applied comes off first. It runs
+          // before the session closes: a failed release then leaves the open session, and the next read tries again.
+          await this.releaseCheckoutRewards(record,order,'reward_released_signed_in');
           await this.action(record,'session_close',{},key=>this.client.checkoutSessions.close(record.checkout_session_id!,{},this.auth.merchant(key)));
-          // The order's customer changes, so a reward the guest's confirmed credential applied comes off first.
-          await this.releaseCheckoutRewards(record,order);
           await this.action(record,'customer_bind',{customer_id:user.flint_customer_id},key=>this.client.orders.update(record.order_id!,{customer_id:user.flint_customer_id!},this.auth.merchant(key)));
           this.store.run('UPDATE checkouts SET needs_replacement=1 WHERE checkout_ref=?',ref);record.needs_replacement=1;
         }
@@ -193,7 +197,7 @@ export class Checkouts {
         const replay=previous&&(previous.status==='pending'||previous.status==='unknown'||previous.status!=='rejected'&&previous.body&&JSON.parse(previous.body).replace_checkout_session_id===record.checkout_session_id);
         if(!replay){this.store.run('UPDATE checkouts SET generation=generation+1 WHERE checkout_ref=?',ref);record=this.record(ref);}
         // The new session's credential isn't confirmed, and Flint charges a reward only to the credential that applied it.
-        await this.releaseCheckoutRewards(record,order);
+        await this.releaseCheckoutRewards(record,order,'reward_released');
         record=await this.launch(record,this.identity.isBound(user,this.sandboxId)?user.flint_customer_id!:undefined,session.status==='open');
         const details=this.details(record);delete details.delivery_quote;delete details.delivery_selection;delete details.pickup_preview;delete details.quote_basis;delete details.verification;delete details.identified;this.saveDetails(record,details);
         this.notice(record,'checkout_refreshed');
@@ -225,24 +229,32 @@ export class Checkouts {
    * never applied again on the strength of the earlier confirmation; the buyer confirms again or signs in.
    * @returns whether a reward came off
    */
-  async releaseCheckoutRewards(record:CheckoutRecord,order:Pick<Order,'discounts'>):Promise<boolean>{
+  async releaseCheckoutRewards(record:CheckoutRecord,order:Pick<Order,'discounts'>,notice:ReleaseNotice|null):Promise<boolean>{
     const details=this.details(record);
     if(!details.checkout_reward)return false;
     const ids=(order.discounts??[]).filter(discount=>discount.source==='loyalty_reward'&&discount.status==='pending').map(discount=>discount.order_discount_id);
-    if(ids.length){
-      const body={order_discount_ids:ids};
-      await this.action(record,'loyalty_release',body,key=>this.client.orders.removeDiscounts(record.order_id!,body,this.auth.merchant(key)),`loyalty-release-${record.checkout_ref}-${ids.join('-')}`);
-      this.notice(record,'reward_released');
-    }
-    const fresh=this.details(record);delete fresh.checkout_reward;if(ids.length){delete fresh.delivery_selection;delete fresh.delivery_quote;}this.saveDetails(record,fresh);
-    return ids.length>0;
+    if(!ids.length){this.afterRelease(record,null,false);return false;}
+    // The notice is journaled with the release, so a replay after a lost response still tells the buyer.
+    const journal:ReleaseJournal={order_discount_ids:ids,notice};
+    await this.sendRelease(record,journal,`loyalty-release-${record.checkout_ref}-${ids.join('-')}`);
+    return true;
+  }
+  private async sendRelease(record:CheckoutRecord,journal:ReleaseJournal,key:string){
+    await this.action(record,'loyalty_release',journal,idempotencyKey=>this.client.orders.removeDiscounts(record.order_id!,{order_discount_ids:journal.order_discount_ids},this.auth.merchant(idempotencyKey)),key);
+    this.afterRelease(record,journal.notice,true);
+  }
+  private afterRelease(record:CheckoutRecord,notice:ReleaseNotice|null,released:boolean){
+    if(notice)this.notice(record,notice);
+    const details=this.details(record);delete details.checkout_reward;
+    // Like a discount change, the repriced order is quoted and its delivery chosen again.
+    if(released){delete details.delivery_selection;delete details.delivery_quote;}
+    this.saveDetails(record,details);
   }
   /** A release whose outcome is unknown is sent again with its saved key before anything else reads the order. */
   async replayRewardRelease(record:CheckoutRecord){
     const row=this.store.get<ActionRecord>("SELECT * FROM actions WHERE resource=? AND kind='loyalty_release' AND status IN ('pending','unknown')",`order:${record.order_id}`);
     if(!row?.body)return;
-    const body=JSON.parse(row.body) as {order_discount_ids:string[]};
-    await this.action(record,'loyalty_release',body,key=>this.client.orders.removeDiscounts(record.order_id!,body,this.auth.merchant(key)),row.idempotency_key);
+    await this.sendRelease(record,JSON.parse(row.body) as ReleaseJournal,row.idempotency_key);
   }
   /** Pay was refused because the reward's credential is no longer confirmed: take the reward off under the order lock. */
   async releaseAfterPayRefusal(ref:string):Promise<boolean>{
@@ -251,7 +263,8 @@ export class Checkouts {
       const record=this.record(ref);
       const order=await this.client.orders.get(record.order_id!,undefined,this.auth.merchant());
       if(attemptOpen(order.active_payment_attempt))return false;
-      return this.releaseCheckoutRewards(record,order);
+      // The pay answer says what happened, so no notice is left for later.
+      return this.releaseCheckoutRewards(record,order,null);
     });
   }
   async refreshQuote(record:CheckoutRecord,details:Details){
