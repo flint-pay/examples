@@ -9,7 +9,7 @@ import type {CustomerTokens} from '../../src/server/flint/customer-session.ts';
 import {IdentityStore} from '../../src/server/identity/index.ts';
 import type {User} from '../../src/server/identity/index.ts';
 import type {CheckoutRecord} from '../../src/server/store/db.ts';
-import {declineText,discountLabel,howItWorks,loyaltyBuyer,pointsText} from '../../src/shared/loyalty.ts';
+import {declineText,discountLabel,earnedMessage,howItWorks,loyaltyBuyer,pointsText} from '../../src/shared/loyalty.ts';
 import {copy} from '../../src/shared/copy.ts';
 
 const beans={singular:'bean',plural:'beans'};
@@ -138,4 +138,21 @@ test('the signed-in buyer only counts on their own checkout',()=>{
   assert.equal(loyalty.buyer({record:{...record,user_id:'usr_other'},order,user}),'guest');
   assert.equal(loyalty.buyer({record,order,user:{...user,email_verified_at:null}}),'guest','an account without a confirmed email is not linked to a customer');
   assert.equal(loyalty.buyer({record,order,user:{...user,flint_sandbox_id:'test_other'}}),'guest');
+});
+
+test('the confirmation never promises points flatly to a guest, and never says a guest earned 0',()=>{
+  const view=(buyer:'signed_in'|'confirmed'|'guest',earned_points:number|null,last_estimate:number|null=35)=>({buyer,earned_points,last_estimate,points_name:beans});
+  for(const buyer of ['signed_in','confirmed'] as const){
+    assert.deepEqual(earnedMessage(view(buyer,null)),{state:'estimate',points:35,text:"You'll earn about 35 beans once your payment posts.",collect:false},buyer);
+    assert.deepEqual(earnedMessage(view(buyer,0)),{state:'none',points:0,text:"This order didn't earn beans.",collect:false},buyer);
+  }
+  // A returning guest who didn't confirm earns only once their guest purchases are linked: they're told how.
+  assert.deepEqual(earnedMessage(view('guest',null)),{state:'estimate',points:35,text:"You'll earn about 35 beans once your payment posts.",collect:true});
+  assert.deepEqual(earnedMessage(view('guest',0)),{state:'none',points:0,text:"This order hasn't earned beans yet.",collect:true});
+  assert.equal(copy.loyalty.collect,"If you've ordered here before, sign in or create an account with this email to collect them.");
+  // Once Flint decides, the real points show, for everyone.
+  for(const buyer of ['signed_in','confirmed','guest'] as const)assert.deepEqual(earnedMessage(view(buyer,42)),{state:'earned',points:42,text:'You earned 42 beans with this order.',collect:false});
+  assert.equal(earnedMessage(view('guest',1))?.text,'You earned 1 bean with this order.');
+  assert.equal(earnedMessage(view('guest',null,0)),null,'no estimate, nothing to say');
+  assert.equal(earnedMessage(null),null);
 });

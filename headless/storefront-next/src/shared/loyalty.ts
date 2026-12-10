@@ -117,3 +117,23 @@ export function declineText(option: RewardOption, available: number | null | und
   }
   return templates[option.decline_reason ?? ''] ?? templates.not_offered ?? '';
 }
+
+/**
+ * What the confirmation says about points. Until Flint decides, the estimate the buyer saw, worded as one. A returning
+ * buyer who paid as a guest without confirming their email earns only once their guest purchases are linked to their
+ * customer, so a guest is told how to collect instead of being promised points flatly, and never sees "0 beans".
+ * Returns null when there is nothing to say.
+ */
+export function earnedMessage(loyalty: Pick<CheckoutLoyalty, 'buyer' | 'earned_points' | 'last_estimate' | 'points_name'> | null | undefined, templates: { estimate: string; earned: string; earnedNone: string; earnedNotYet: string } = copy.loyalty): { state: 'estimate' | 'earned' | 'none'; points: number; text: string; collect: boolean } | null {
+  if (!loyalty) return null;
+  const name = loyalty.points_name;
+  const known = loyalty.buyer === 'signed_in' || loyalty.buyer === 'confirmed';
+  const earned = loyalty.earned_points;
+  if (earned === null) {
+    const estimate = loyalty.last_estimate ?? 0;
+    if (estimate <= 0) return null;
+    return { state: 'estimate', points: estimate, text: fill(templates.estimate, { points: pointsText(estimate, name) }), collect: !known };
+  }
+  if (earned > 0) return { state: 'earned', points: earned, text: fill(templates.earned, { points: pointsText(earned, name) }), collect: false };
+  return { state: 'none', points: 0, text: fill(known ? templates.earnedNone : templates.earnedNotYet, { points: name.plural }), collect: !known };
+}

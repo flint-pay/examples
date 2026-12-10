@@ -10,7 +10,7 @@ import { pageVisitor } from '@/server/session.ts';
 import { projectState } from '@/server/checkout-view.ts';
 import { AmountRows, SummaryLines } from '@/components/checkout/CheckoutClient.tsx';
 import { CompletePoller, EarnedPoller, ReceiptButton, SaveCardPanel } from '@/components/checkout/CompleteClient.tsx';
-import { pointsText, type PointsName } from '@/shared/loyalty.ts';
+import { earnedMessage, pointsText, type PointsName } from '@/shared/loyalty.ts';
 import { ErrorNotice, MoneyText, Notices } from '@/components/ui.tsx';
 import { BankIcon, CheckIcon, ClockIcon } from '@/components/icons.tsx';
 
@@ -170,19 +170,20 @@ function paymentMethodName(source: { type?: string; card?: { brand?: string | nu
 
 /** What the order earned. Until Flint posts the points, the estimate the buyer saw at checkout, worded as one. */
 function LoyaltyEarned({ state, balance, poll }: { state: CheckoutState; balance: { points: number; points_name: PointsName } | null; poll: boolean }) {
-  const loyalty = state.loyalty;
-  if (!loyalty) return null;
-  const name = loyalty.points_name;
-  const earned = loyalty.earned_points;
-  const estimate = loyalty.last_estimate ?? 0;
-  if (earned === null && estimate <= 0) return null;
+  const said = earnedMessage(state.loyalty);
+  if (!said) return null;
+  // A returning guest collects by linking guest purchases: an account whose email is confirmed with a code does that.
+  const rewards = encodeURIComponent('/rewards');
   return (
-    <div className="loyalty-earned" data-testid="sf-loyalty-earned" data-state={earned === null ? 'estimate' : 'earned'} data-points={earned ?? estimate}>
-      {earned === null ? <p>{fill(copy.loyalty.estimate, { points: pointsText(estimate, name) })}</p>
-        : earned > 0 ? <p><strong>{fill(copy.loyalty.earned, { points: pointsText(earned, name) })}</strong></p>
-        : <p>{fill(copy.loyalty.earnedNone, { points: name.plural })}</p>}
+    <div className="loyalty-earned" data-testid="sf-loyalty-earned" data-state={said.state === 'estimate' ? 'estimate' : 'earned'} data-points={said.points} data-collect={said.collect}>
+      <p>{said.state === 'earned' ? <strong>{said.text}</strong> : said.text}</p>
+      {said.collect ? (
+        <p data-testid="sf-loyalty-collect">
+          {copy.loyalty.collect} <a href={`/sign-in?next=${rewards}`}>{copy.loyalty.collectSignIn}</a> · <a href={`/sign-up?next=${rewards}`}>{copy.loyalty.collectSignUp}</a>
+        </p>
+      ) : null}
       {balance ? <p data-testid="sf-loyalty-new-balance">{fill(copy.loyalty.newBalance, { points: pointsText(balance.points, balance.points_name) })} <a href="/rewards">{copy.loyalty.balanceLink}</a></p> : null}
-      {earned === null && poll ? <EarnedPoller /> : null}
+      {said.state === 'estimate' && poll ? <EarnedPoller /> : null}
     </div>
   );
 }
