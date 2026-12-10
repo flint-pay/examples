@@ -9,7 +9,8 @@ import { buyerSafe } from '@/server/flint/projection.ts';
 import { pageVisitor } from '@/server/session.ts';
 import { projectState } from '@/server/checkout-view.ts';
 import { AmountRows, SummaryLines } from '@/components/checkout/CheckoutClient.tsx';
-import { CompletePoller, ReceiptButton, SaveCardPanel } from '@/components/checkout/CompleteClient.tsx';
+import { CompletePoller, EarnedPoller, ReceiptButton, SaveCardPanel } from '@/components/checkout/CompleteClient.tsx';
+import { earnedMessage, pointsText, type PointsName } from '@/shared/loyalty.ts';
 import { ErrorNotice, MoneyText, Notices } from '@/components/ui.tsx';
 import { BankIcon, CheckIcon, ClockIcon } from '@/components/icons.tsx';
 
@@ -56,6 +57,11 @@ export default async function CompletePage({ params }: Props) {
     );
   }
   const view = deriveCompleteState(state);
+  // The balance is read once Flint has posted the order's points, so it includes them, and only when the order is the
+  // signed-in buyer's own: a shared browser can show someone else's confirmation.
+  const earnedKnown = typeof state.loyalty?.earned_points === 'number';
+  const ownOrder = Boolean(user?.flint_customer_id && state.order.customer_id === user.flint_customer_id);
+  const balance = earnedKnown && ownOrder && view === 'paid' ? await rt.loyalty.balance(user, true) : null;
   const order = state.order;
   const paid = order.settlement_amounts?.paid_money ?? null;
   const outstanding = order.settlement_amounts?.outstanding_money ?? null;
@@ -112,7 +118,9 @@ export default async function CompletePage({ params }: Props) {
             {view === 'paid' ? <PaymentLine state={state} /> : null}
             {paid && isPositive(paid) ? <p className="summary-row summary-strong"><span>{copy.complete.paidAmount}</span> <MoneyText value={paid} text={formatMoney(paid)} /></p> : null}
             {paidSignal ? <p className="hint flush" data-testid="sf-paid-signal"><CheckIcon className="inline-icon" /> {copy.complete.paidSignal}</p> : null}
+            {view === 'paid' || view === 'bank_processing' ? <LoyaltyEarned state={state} balance={balance} poll={view === 'paid'} /> : null}
             {view === 'paid' ? <SaveCardPanel state={state} csrf={session.csrf_token} /> : null}
+            {view === 'paid' ? <p className="hint flush" data-testid="sf-receipt-note">{copy.complete.receiptNote}</p> : null}
             {view === 'paid' ? <ReceiptButton checkoutRef={state.checkout_ref} email={email} csrf={session.csrf_token} /> : null}
             <div className="actions">{accountLink}<a className="button-link" href="/">{copy.complete.continueShopping}</a></div>
           </div>
@@ -140,13 +148,44 @@ function Destination({ state }: { state: CheckoutState }) {
   );
 }
 
-/** Says when no card paid: gift cards or discounts covered the order. */
+/** How the order was paid, so the page works as a receipt: the card brand, Affirm, a bank account, or a gift card. */
 function PaymentLine({ state }: { state: CheckoutState }) {
   const total = state.order.pricing_amounts?.total_money ?? null;
   const gift = (state.order.gift_card_settlements ?? []).reduce((sum, item) => sum + BigInt(item.amount_money?.amount ?? '0'), 0n);
   const totalMinor = total ? BigInt(total.amount) : null;
-  const text = gift > 0n && totalMinor !== null && gift >= totalMinor ? copy.complete.paidWithGiftCard : totalMinor === 0n ? copy.complete.coveredByDiscounts : '';
-  return text ? <p className="summary-row" data-testid="sf-complete-payment-method"><span>{text}</span></p> : null;
+  const paid = (state.order.payment_intents ?? []).filter((intent) => intent.status === 'succeeded' || intent.status === 'processing' || intent.status === 'requires_capture');
+  const methods = [...new Set(paid.map((intent) => paymentMethodName(intent.payment_source)).filter(Boolean))];
+  if (gift > 0n) methods.push(copy.complete.methodGiftCard);
+  const text = gift > 0n && totalMinor !== null && gift >= totalMinor ? copy.complete.paidWithGiftCard : totalMinor === 0n ? copy.complete.coveredByDiscounts : methods.join(', ');
+  return text ? <p className="summary-row" data-testid="sf-complete-payment-method"><span>{copy.complete.paymentMethod}</span> <span>{text}</span></p> : null;
+}
+
+function paymentMethodName(source: { type?: string; card?: { brand?: string | null } | null } | null | undefined): string {
+  if (!source?.type) return '';
+  if (source.type === 'card') return source.card?.brand ? fill(copy.complete.methodCardBrand, { brand: titleCase(source.card.brand) }) : copy.complete.methodCard;
+  if (source.type === 'affirm') return 'Affirm';
+  if (source.type === 'ach_debit') return copy.complete.methodBank;
+  return titleCase(source.type.replace(/_/g, ' '));
+}
+
+/** What the order earned. Until Flint posts the points, the estimate the buyer saw at checkout, worded as one. */
+function LoyaltyEarned({ state, balance, poll }: { state: CheckoutState; balance: { points: number; points_name: PointsName } | null; poll: boolean }) {
+  const said = earnedMessage(state.loyalty);
+  if (!said) return null;
+  // A returning guest collects by linking guest purchases: an account whose email is confirmed with a code does that.
+  const rewards = encodeURIComponent('/rewards');
+  return (
+    <div className="loyalty-earned" data-testid="sf-loyalty-earned" data-state={said.state === 'estimate' ? 'estimate' : 'earned'} data-points={said.points} data-collect={Boolean(said.collect)}>
+      <p>{said.state === 'earned' ? <strong>{said.text}</strong> : said.text}</p>
+      {said.collect ? (
+        <p data-testid="sf-loyalty-collect">
+          {said.collect} <a href={`/sign-in?next=${rewards}`}>{copy.loyalty.collectSignIn}</a> · <a href={`/sign-up?next=${rewards}`}>{copy.loyalty.collectSignUp}</a>
+        </p>
+      ) : null}
+      {balance ? <p data-testid="sf-loyalty-new-balance">{fill(copy.loyalty.newBalance, { points: pointsText(balance.points, balance.points_name) })} <a href="/rewards">{copy.loyalty.balanceLink}</a></p> : null}
+      {said.state === 'estimate' && poll ? <EarnedPoller /> : null}
+    </div>
+  );
 }
 
 function SubscriptionFacts({ state, trialing }: { state: CheckoutState; trialing: boolean }) {

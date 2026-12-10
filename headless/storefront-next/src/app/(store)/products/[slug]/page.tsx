@@ -5,6 +5,7 @@ import { plain, priceLabel, productKicker, variantLabel } from '@/shared/catalog
 import type { CatalogItem } from '@/shared/types.ts';
 import { LocalError } from '@/server/flint/errors.ts';
 import { pageVisitor } from '@/server/session.ts';
+import { howItWorks } from '@/shared/loyalty.ts';
 import { runtime } from '@/server/runtime.ts';
 import { AddToCart } from '@/components/AddToCart.tsx';
 import { Notice, productImage } from '@/components/ui.tsx';
@@ -51,6 +52,7 @@ export default async function ProductPage({ params }: Props) {
   const variants = item.variants.map((variant) => ({ variant_id: variant.variant_id, label: variantLabel(variant), available: variant.is_available_for_sale !== false, price: variant.unit_price_money }));
   const sellable = variants.some((variant) => variant.available);
   const physical = item.product.product_type !== 'service';
+  const beans = howItWorks(await rt.loyalty.summary());
   return (
     <div data-testid="sf-product" data-state="loaded">
       <nav className="breadcrumb" aria-label="Breadcrumb"><Link href="/#shop">{copy.home.shopHeading}</Link> / <span aria-current="page">{item.product.name}</span></nav>
@@ -66,6 +68,7 @@ export default async function ProductPage({ params }: Props) {
           ) : (
             <Notice tone="warning"><p>{copy.product.unavailable}</p></Notice>
           )}
+          {beans ? <p className="beans-line" data-testid="sf-beans-line">{beans}</p> : null}
           <ul className="perks">
             {physical ? <li><TruckIcon />{copy.product.perkShipping}</li> : <li><CheckIcon />{copy.product.perkClass}</li>}
             {physical ? <li><LeafIcon />{copy.product.perkPickup}</li> : null}

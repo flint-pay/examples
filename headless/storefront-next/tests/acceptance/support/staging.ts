@@ -18,6 +18,27 @@ export const TEST_BUYER = { name: 'Test Buyer', get email() { return process.env
 export function newSubscriberEmail() {
   return `test.subscriber+${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@example.com`;
 }
+/**
+ * A fresh address in an inbox you control, for journeys that confirm an emailed code. Set STOREFRONT_LOYALTY_EMAIL to
+ * an address with `{run}` where each run's unique part goes, such as `you+beans-{run}@example.net`, and
+ * STOREFRONT_CODE_COMMAND to a shell command that prints the 6-digit code emailed to `$EMAIL` after `$SINCE` (an ISO
+ * time). Without both, those journeys skip. Each run uses one new address, which counts toward the sandbox's daily
+ * limit on email recipients.
+ */
+export function inboxEmail(): string | undefined {
+  const template = process.env.STOREFRONT_LOYALTY_EMAIL;
+  if (!template || !process.env.STOREFRONT_CODE_COMMAND || !template.includes('{run}')) return undefined;
+  return template.replace('{run}', `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
+}
+
+/** Runs STOREFRONT_CODE_COMMAND for one address and returns the code it prints. */
+export async function emailedCode(email: string, since: string): Promise<string> {
+  const { execFile } = await import('node:child_process');
+  const output = await new Promise<string>((resolve, reject) => execFile('sh', ['-c', process.env.STOREFRONT_CODE_COMMAND!], { env: { ...process.env, EMAIL: email, SINCE: since }, timeout: 180_000 }, (error, stdout) => error ? reject(new Error(`STOREFRONT_CODE_COMMAND failed: ${error.message.split('\n')[0]}`)) : resolve(stdout)));
+  const code = output.match(/\b\d{6}\b/)?.[0];
+  if (!code) throw new Error('STOREFRONT_CODE_COMMAND printed no 6-digit code');
+  return code;
+}
 export const NEW_YORK_BILLING_ADDRESS = { line1: '11 Wall Street', city: 'New York', state: 'NY', postal: '10005' };
 export const TEXAS_ADDRESS = { line1: '400 Congress Ave', city: 'Austin', state: 'TX', postal: '78701' };
 

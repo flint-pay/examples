@@ -22,8 +22,8 @@ const GIFT_ACTIVE = new Set(['loading', 'slow', 'checking', 'failed', 'expired']
 
 export type GiftChallengeBoot = { origin: string; slow_after_ms: number; max_mounts: number };
 export type MessageTone = 'error' | 'warning' | 'info';
-export type JobTarget = 'discount' | 'delivery' | 'billing' | 'gift-card' | 'tip' | 'verification' | 'payment';
-export type JobKind = 'discount' | 'discount-remove' | 'delivery-quote' | 'billing-address' | 'pickup-locations' | 'delivery-select' | 'gift-card' | 'gift-card-remove' | 'tip' | 'verification-confirm';
+export type JobTarget = 'discount' | 'delivery' | 'billing' | 'gift-card' | 'tip' | 'verification' | 'payment' | 'loyalty';
+export type JobKind = 'discount' | 'discount-remove' | 'delivery-quote' | 'billing-address' | 'pickup-locations' | 'delivery-select' | 'gift-card' | 'gift-card-remove' | 'tip' | 'verification-confirm' | 'loyalty-apply' | 'loyalty-remove';
 export type GiftState = 'none' | 'loading' | 'slow' | 'checking' | 'failed' | 'expired' | 'unavailable' | 'origin_required' | 'unconfirmed';
 
 export type Snapshot = {
@@ -62,14 +62,17 @@ export type Snapshot = {
 const ERROR_TARGETS: Record<JobKind, JobTarget> = {
   discount: 'discount', 'discount-remove': 'discount', 'delivery-quote': 'delivery', 'billing-address': 'billing', 'pickup-locations': 'delivery',
   'delivery-select': 'delivery', 'gift-card': 'gift-card', 'gift-card-remove': 'gift-card', tip: 'tip', 'verification-confirm': 'verification',
+  'loyalty-apply': 'loyalty', 'loyalty-remove': 'loyalty',
 };
 const FALLBACK_KEYS: Partial<Record<JobKind, string>> = {
   discount: 'discount_invalid', 'discount-remove': 'discount_invalid', 'gift-card': 'gift_card_unavailable', 'delivery-quote': 'delivery_service_unavailable',
   'pickup-locations': 'delivery_service_unavailable', 'delivery-select': 'delivery_service_unavailable', tip: 'tip_invalid', 'verification-confirm': 'returning_code_invalid',
+  'loyalty-apply': 'loyalty_reward_unavailable', 'loyalty-remove': 'loyalty_reward_unavailable',
 };
 const PATHS: Record<Exclude<JobKind, 'gift-card-remove'>, string> = {
   discount: '/discount', 'discount-remove': '/discount/remove', 'delivery-quote': '/delivery/quote', 'billing-address': '/billing-address',
   'pickup-locations': '/pickup-locations', 'delivery-select': '/delivery/select', 'gift-card': '/gift-card', tip: '/tip', 'verification-confirm': '/verification/confirm',
+  'loyalty-apply': '/loyalty/apply', 'loyalty-remove': '/loyalty/remove',
 };
 
 /** What the delivery section can submit again on its own: the last address or ZIP code the buyer entered. */
@@ -145,7 +148,7 @@ export class CheckoutController {
   private errorText(error: JobError | undefined, fallbackKey?: string) {
     let key = this.errorKey(error);
     if (key === 'generic_error' && fallbackKey && !['bug', 'unavailable', 'rate_limited', 'auth'].includes(error?.kind ?? '')) key = fallbackKey;
-    const text = this.msg(key);
+    const text = this.msg(key, { ...error?.params, points: this.state.loyalty?.points_name.plural });
     return key === 'generic_error' && error?.request_id ? `${text} ${this.msg('reference_id', { id: error.request_id })}` : text;
   }
   private request(method: 'GET' | 'POST', suffix: string, body?: unknown) {
@@ -218,7 +221,9 @@ export class CheckoutController {
     void this.uiJobs.run(async () => {
       // This waited behind other jobs. If the buyer changed the email or started paying, it is dropped,
       // and a later save of the same email may start it again.
-      if (this.snap.contact.email.trim().toLowerCase() !== key || this.snap.locked || this.busy) {
+      // A newer code request replaces an open one in Flint, even when it sends nothing, so a code the buyer asked for,
+      // such as the one that lets them spend points, is never followed by an automatic request.
+      if (this.snap.contact.email.trim().toLowerCase() !== key || this.snap.locked || this.busy || this.state.verification?.status === 'code_sent') {
         if (this.verifiedEmail === key) this.verifiedEmail = '';
         return;
       }
@@ -236,6 +241,29 @@ export class CheckoutController {
     this.set({ verificationSkipped: v ? `${v.purpose}:${v.delivery_channel}:${v.masked_email ?? v.phone_last_digits ?? ''}` : 'skipped' });
     this.focus('contact-email');
   }
+  /** Emails the code a guest confirms to spend their points. Sent only when the buyer asks for it. */
+  async requestLoyaltyCode() {
+    this.showJobError('loyalty', '');
+    await this.saveContactIfDirty();
+    const email = this.snap.contact.email.trim();
+    if (!logic.looksLikeEmail(email)) {
+      this.set({ emailInvalid: true });
+      this.showJobError('loyalty', this.msg('contact_email_required'));
+      this.focus('contact-email');
+      return;
+    }
+    // The buyer's own request stands in for the automatic one for this email, which would replace the code.
+    this.verifiedEmail = email.toLowerCase();
+    await this.uiJobs.run(async () => {
+      const result = await this.request('POST', '/verification', { purpose: 'identify_customer', channel: 'email', email });
+      if (result.ok) {
+        await this.reload();
+        this.set({ verificationSkipped: '' });
+        this.focus('loyalty-code');
+      } else this.showJobError('loyalty', this.errorText(result.error, 'customer_verification_unavailable'));
+    });
+  }
+
   async emailCodeInstead() {
     await this.uiJobs.run(async () => {
       // The email is read at its turn, after the contact save that leaving the field queued.
@@ -455,6 +483,11 @@ export class CheckoutController {
       this.showJobError('delivery', this.afterQuote);
       this.afterQuote = '';
     }
+    if (kind === 'loyalty-apply' || kind === 'loyalty-remove') {
+      this.announce(this.msg(kind === 'loyalty-apply' ? 'loyalty_reward_applied' : 'loyalty_reward_removed', { points: this.state.loyalty?.points_name.plural }));
+      this.focus('loyalty-title');
+    }
+    if (kind === 'verification-confirm' && this.state.loyalty?.buyer === 'confirmed') this.announce(this.msg('loyalty_confirmed', { points: this.state.loyalty.points_name.plural }));
     if (kind === 'verification-confirm') {
       if (this.state.kind === 'subscription') {
         // The checkout now acts for the buyer's customer. The card stays in the form, so Pay works straight away.
@@ -940,6 +973,9 @@ export class CheckoutController {
       return true;
     }
     switch (code) {
+      case 'LOYALTY_REWARD_RELEASED':
+        // Nothing was charged. The reward came off, so the buyer checks the new total and pays again.
+        return this.totalChanged(false, 'loyalty_reward_released');
       case 'ORDER_CHANGED_REFRESH_REQUIRED':
       case 'EXPECTED_AMOUNT_REQUIRED':
         return this.totalChanged(error?.message_key === 'gift_card_changed' || error?.message_key === 'gift_card_allocation_changed', error?.message_key === 'tax_updated' ? 'tax_updated' : undefined);
@@ -998,7 +1034,9 @@ export class CheckoutController {
     if (!open) {
       const sent = await this.request('POST', '/verification', { purpose: 'save_payment_method', channel: 'email', email });
       if (!sent.ok) {
-        this.setPaymentState('ready', { message: this.errorText(sent.error, 'customer_verification_unavailable') });
+        // Flint sent no code. A new email needs none, so the buyer can subscribe with a different one.
+        const refused = sent.error?.code === 'PAYMENT_METHOD_SAVE_EMAIL_UNAVAILABLE';
+        this.setPaymentState('ready', { message: refused ? this.msg('signup_code_not_sent') : this.errorText(sent.error, 'customer_verification_unavailable') });
         return;
       }
     }

@@ -32,7 +32,8 @@ export function SavingsSection() {
 
 function DiscountBlock() {
   const { controller, snap } = useCheckout();
-  const applied = (snap.state.order.discounts ?? []).filter((discount) => discount.status !== 'canceled');
+  // A loyalty reward shows in its own section, where the buyer can remove it.
+  const applied = (snap.state.order.discounts ?? []).filter((discount) => discount.status !== 'canceled' && discount.source !== 'loyalty_reward');
   const [code, setCode] = useState('');
   const error = snap.jobErrors.discount;
   const queued = controller.isQueued('discount') || controller.isQueued('discount-remove');

@@ -14,7 +14,7 @@ export type CollectionKind='processor'|'settlement'|'setup'|'unavailable';
 export type PayInput={credential?:Credential;approved_outstanding_money:MoneyValue;approved_order_version?:number;approved_gift_card_money?:MoneyValue;approved_collection_kind:CollectionKind;buyer_contact?:{email:string;phone?:string};save_payment_method?:boolean;save_payment_method_phone?:string};
 // The checkout read lists intent IDs. The public payment-intent read identifies
 // the selected option; project only its ID, status and option into the buyer state.
-export type PaymentSourceRow=Pick<ExpandedPaymentIntentSummary,'payment_intent_id'|'status'>&{payment_source?:{type:string}};
+export type PaymentSourceRow=Pick<ExpandedPaymentIntentSummary,'payment_intent_id'|'status'>&{payment_source?:{type:string;card?:{brand?:string|null}|null}};
 export type SourcedOrder=Omit<Order,'payment_intents'>&{payment_intents?:PaymentSourceRow[]};
 export type PaymentResult={order:SourcedOrder;attempt?:OrderPaymentAttempt;unknown:boolean;totalChanged?:boolean};
 
@@ -73,7 +73,8 @@ export class PaymentEngine {
         const intent=await this.client.paymentIntents.get(id,undefined,this.auth.merchant());
         if(intent.payment_intent_id!==id||intent.order_id!==record.order_id)return order;
         const type=intent.selected_payment_option;
-        rows.push({payment_intent_id:id,status:intent.status,...typeof type==='string'?{payment_source:{type}}:{}});
+        const brand=intent.payment_source?.card?.brand;
+        rows.push({payment_intent_id:id,status:intent.status,...typeof type==='string'?{payment_source:{type,...typeof brand==='string'?{card:{brand}}:{}}}:{}});
       }
       return {...order,payment_intents:rows};
     }catch(error){

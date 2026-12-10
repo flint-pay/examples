@@ -1,7 +1,7 @@
 import type { CheckoutState, GiftChallengeView } from '@/shared/types.ts';
 import type { ClientAction } from '@/client/stripe-payment.ts';
 
-export type JobError = { kind?: string; code?: string; message_key?: string; request_id?: string };
+export type JobError = { kind?: string; code?: string; message_key?: string; request_id?: string; params?: Record<string, number> };
 export type JobResult = {
   ok: boolean;
   status: number;

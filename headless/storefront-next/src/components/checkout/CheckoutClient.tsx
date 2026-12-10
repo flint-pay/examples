@@ -10,6 +10,8 @@ import { Field, MoneyText, Notice, Notices, productImage } from '../ui.tsx';
 import { CheckoutController, type GiftChallengeBoot, type Snapshot } from './controller.ts';
 import { BillingSection, DeliverySection, TipSection } from './DeliverySections.tsx';
 import { PaymentSection, SavingsSection } from './PaymentSection.tsx';
+import { LoyaltySection } from './LoyaltySection.tsx';
+import { pointsText } from '@/shared/loyalty.ts';
 
 type Context = { controller: CheckoutController; snap: Snapshot; storeName: string; emailLocked: boolean; signedInEmail: string | null };
 const CheckoutContext = createContext<Context | null>(null);
@@ -67,6 +69,7 @@ export function CheckoutClient({ initial, csrf, storeName, contact, emailLocked,
                   {delivery ? <DeliverySection step={2} /> : billing ? <BillingSection step={2} /> : null}
                   <TipSection />
                   {state.kind === 'order' ? <SavingsSection /> : null}
+                  {state.kind === 'order' ? <LoyaltySection /> : null}
                 </>
               )}
               <PaymentSection step={readOnly ? undefined : delivery || billing ? 3 : 2} />
@@ -124,9 +127,10 @@ function ContactSection({ step }: { step: number }) {
             onChange={(event) => controller.setContact('phone', event.target.value)} onBlur={() => controller.blurContact('phone')} />
         </div>
       </fieldset>
+      <div className="earn-line-phone"><EarnLine state={state} /></div>
       <div aria-live="polite">
         {showVerification ? <VerificationForm /> : null}
-        <p className="field-error" role="alert" data-job-error="verification" hidden={!snap.jobErrors.verification}>{snap.jobErrors.verification}</p>
+        <p className="field-error" role="alert" data-job-error="verification" hidden={!snap.jobErrors.verification || verification?.purpose === 'identify_customer'}>{snap.jobErrors.verification}</p>
       </div>
     </section>
   );
@@ -229,6 +233,14 @@ export function SummaryLines({ state }: { state: CheckoutState }) {
   );
 }
 
+/** "You'll earn 42 beans with this order." Flint's estimate leaves out any bonus for joining. */
+export function EarnLine({ state }: { state: CheckoutState }) {
+  const loyalty = state.loyalty;
+  const points = loyalty?.estimated_points ?? 0;
+  if (!loyalty || points <= 0) return null;
+  return <p className="earn-line flush" data-testid="sf-loyalty-estimate" data-points={points}>{fill(copy.loyalty.willEarn, { points: pointsText(points, loyalty.points_name) })}</p>;
+}
+
 function OrderSummary() {
   const { snap } = useCheckout();
   const state = snap.state;
@@ -251,6 +263,7 @@ function OrderSummary() {
           <SummaryLines state={state} />
           <AmountRows state={state} />
           {trial ? <p className="hint flush">{fill(copy.checkout.freeTrialLine, { days: trial })}</p> : null}
+          <EarnLine state={state} />
         </div>
       </div>
       <p className="powered"><LockIcon />{copy.checkout.securedBy} <strong>Flint</strong></p>

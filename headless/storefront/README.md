@@ -2,7 +2,7 @@
 
 A merchant-owned store for a fictional coffee roaster, Cedar & Stone. It shows a catalog, a cart, and an embedded checkout that runs on your domain, with delivery or pickup, discount codes, gift cards, tips, saved cards, digital wallets, ACH debit, Affirm, and subscription signup. Flint hosts no part of the checkout.
 
-This example uses `@flintpay/node` 8.0.0-beta.3 and runs in test mode only.
+This example uses `@flintpay/node` 8.0.0-beta.17 and runs in test mode only.
 
 ## What it shows
 
@@ -152,6 +152,7 @@ This is starter code. Before you take real payments:
 - The sample sign-in is not a production identity system.
 - ACH debit needs settings that only Flint support can turn on, so it can be unavailable even when a card works.
 - Pickup locations are listed as Flint returns them for a postal code. The distance to each location is not shown.
+- No loyalty. Orders in a sandbox that runs a loyalty program still earn points, and Flint's receipts say so, but this app shows no points and can't spend them. The [Next.js storefront](../storefront-next/README.md#loyalty) shows how a storefront earns and spends points.
 
 ## Guides
 

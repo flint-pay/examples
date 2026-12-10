@@ -15,8 +15,10 @@ import {Store} from './store/db.ts';
 import {Carts} from './store/cart.ts';
 import {PaymentEngine} from './payments/engine.ts';
 import {RateLimiter} from './security/rate-limit.ts';
+import {CustomerTokens} from './flint/customer-session.ts';
+import {Loyalty} from './flint/loyalty.ts';
 
-export type Runtime={config:Config;preflight:Preflight;client:Client;auth:Auth;store:Store;identity:IdentityStore;catalog:Catalog;carts:Carts;payments:PaymentEngine;checkouts:Checkouts;binding:IdentityBinding;limits:RateLimiter};
+export type Runtime={config:Config;preflight:Preflight;client:Client;auth:Auth;store:Store;identity:IdentityStore;catalog:Catalog;carts:Carts;payments:PaymentEngine;checkouts:Checkouts;binding:IdentityBinding;limits:RateLimiter;loyalty:Loyalty};
 
 async function boot():Promise<Runtime>{
   const config=readConfig();const client=createClient(config.apiBaseUrl,config.sandboxGuard);const auth=createAuth(config.apiKey);
@@ -25,9 +27,10 @@ async function boot():Promise<Runtime>{
   const catalog=new Catalog(client,auth);const carts=new Carts(store,catalog);const payments=new PaymentEngine(client,auth,store);
   const checkouts=new Checkouts(client,auth,store,identity,config,ready.sandboxId,carts,payments);
   const binding=new IdentityBinding(client,auth,identity,ready.sandboxId);
+  const loyalty=new Loyalty(client,auth,identity,ready.sandboxId,new CustomerTokens(client,auth,identity,store,ready.sandboxId));
   const cleanup=setInterval(()=>{store.cleanup();void binding.sweep().catch(()=>console.error('Customer session cleanup failed'));},10*60_000);cleanup.unref();
   console.info(`Storefront ready at ${config.appOrigin} (sandbox ${ready.sandboxId}, cards ${ready.cards})`);
-  return {config,preflight:ready,client,auth,store,identity,catalog,carts,payments,checkouts,binding,limits:new RateLimiter()};
+  return {config,preflight:ready,client,auth,store,identity,catalog,carts,payments,checkouts,binding,limits:new RateLimiter(),loyalty};
 }
 
 // One runtime per server process. Development reloads keep it on globalThis so SQLite handles and locks are not duplicated.

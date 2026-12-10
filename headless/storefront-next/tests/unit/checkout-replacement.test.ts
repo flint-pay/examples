@@ -232,3 +232,84 @@ test('checkout status read resumes a durable Stripe fallback after the refusal r
   assert.equal(sent[1]!.key,`${sent[0]!.key}-stripe`);
   await f.app.read(row.checkout_ref);assert.equal(sent.length,2);
 }));
+
+// A reward a guest's confirmed checkout credential applied can be paid for only by that credential, so it comes off,
+// with the API key, when the storefront replaces the session. Removing a pending reward only releases its points.
+function withReward(f:ReturnType<typeof fixture>,flag:boolean,status='pending'){
+  const removed:{body:unknown;mode:string;key?:string}[]=[];
+  f.order.discounts=[{order_discount_id:'odis_reward',source:'loyalty_reward',status,loyalty_points:250},{order_discount_id:'odis_code',source:'promotion',status:'pending'}] as unknown as Order['discounts'];
+  (f.client.orders as unknown as {removeDiscounts:unknown}).removeDiscounts=async(_id:string,body:{order_discount_ids:string[]},options:RequestOptions)=>{
+    removed.push({body,mode:options.apiKey?'merchant':'checkout',key:options.idempotencyKey});
+    f.order.discounts=f.order.discounts!.filter(discount=>!body.order_discount_ids.includes(discount.order_discount_id));return f.order;
+  };
+  const details=f.app.details(f.record());details.checkout_reward=flag;details.delivery_quote={delivery_quote_id:'quote_old'} as typeof details.delivery_quote;f.app.saveDetails(f.record(),details);
+  return removed;
+}
+
+test('a cart edit after a confirmed guest applied a reward takes the reward off with the API key and says so',async()=>use(async f=>{
+  const removed=withReward(f,true);
+  await f.app.editCart(f.cart,async()=>f.store.run('INSERT INTO cart_lines VALUES(?,?,?,?,?)','line_added',f.cart.cart_id,'product_added','variant_added',1));
+  const read=await f.app.read('chk_fixture');
+  assert.deepEqual(removed.map(call=>[call.body,call.mode]),[[{order_discount_ids:['odis_reward']},'merchant']]);
+  assert.equal(f.launches.length,1);assert.equal(read.record.checkout_session_id,'cs_fresh');
+  assert.ok(f.app.displayNotices(read.record).includes('reward_released'));
+  assert.equal(f.app.details(read.record).checkout_reward,undefined);
+  assert.deepEqual(f.order.discounts!.map(discount=>discount.order_discount_id),['odis_code'],'the promotion code stays');
+}));
+
+test('a reward the server applied for a signed-in buyer stays when the session is replaced',async()=>use(async f=>{
+  const removed=withReward(f,false);
+  f.store.run('UPDATE checkouts SET needs_replacement=1 WHERE checkout_ref=?','chk_fixture');
+  await f.app.read('chk_fixture');
+  assert.deepEqual(removed,[]);assert.equal(f.launches.length,1);
+}));
+
+test('a reward already paid for is never taken off',async()=>use(async f=>{
+  const removed=withReward(f,true,'redeemed');
+  assert.equal(await f.app.releaseCheckoutRewards(f.record(),f.order,'reward_released'),false);
+  assert.deepEqual(removed,[]);assert.equal(f.app.details(f.record()).checkout_reward,undefined);
+}));
+
+test('a release whose outcome is unknown is sent again with its saved key on the next read',async()=>use(async f=>{
+  const removed=withReward(f,true);
+  (f.client.orders as unknown as {removeDiscounts:unknown}).removeDiscounts=async()=>{throw new errors.ServerError('lost',{status:503,code:'SERVICE_UNAVAILABLE',outcome:'unknown',details:[]});};
+  await assert.rejects(()=>f.app.releaseCheckoutRewards(f.record(),f.order,'reward_released'));
+  assert.equal(f.app.displayNotices(f.record()).includes('reward_released'),false,'no notice before the release is known to have happened');
+  const row=f.store.get<ActionRecord>("SELECT * FROM actions WHERE kind='loyalty_release'")!;
+  assert.equal(row.status,'unknown');
+  const replay=withReward(f,true);
+  await f.app.read('chk_fixture');
+  assert.equal(replay[0]?.key,row.idempotency_key);assert.equal(replay[0]?.mode,'merchant');
+  assert.equal(f.store.get<ActionRecord>('SELECT * FROM actions WHERE action_id=?',row.action_id)?.status,'succeeded');
+  assert.ok(f.app.displayNotices(f.record()).includes('reward_released'),'the journaled notice shows once the replay succeeds');
+  assert.equal(f.app.details(f.record()).checkout_reward,undefined);
+  void removed;
+}));
+
+test('a release after a refused payment leaves no notice: the pay answer explains it',async()=>use(async f=>{
+  const removed=withReward(f,true);
+  assert.equal(await f.app.releaseCheckoutRewards(f.record(),f.order,null),true);
+  assert.equal(removed.length,1);assert.deepEqual(f.app.displayNotices(f.record()),[]);
+  assert.equal(f.app.details(f.record()).delivery_quote,undefined,'the repriced order is quoted again');
+}));
+
+test('signing in mid-checkout takes the reward off before the session closes, so a failed release keeps the open session',async()=>use(async f=>{
+  withReward(f,true);
+  const calls:string[]=[];
+  f.identity.db.prepare("INSERT INTO users(user_id,email,name,password_hash,created_at,email_verified_at,flint_customer_id,flint_sandbox_id,status) VALUES('usr_fixture','buyer@example.com','Buyer','x',0,1,'cus_fixture','sandbox_fixture','active')").run();
+  f.store.run('UPDATE checkouts SET user_id=? WHERE checkout_ref=?','usr_fixture','chk_fixture');
+  const user=f.identity.user('usr_fixture')!;
+  const orders=f.client.orders as unknown as Record<string,unknown>,sessions=f.client.checkoutSessions as unknown as Record<string,unknown>;
+  let failRelease=true;
+  const remove=orders.removeDiscounts as (...args:unknown[])=>Promise<unknown>;
+  orders.removeDiscounts=async(...args:unknown[])=>{calls.push('release');if(failRelease)throw new errors.ServerError('lost',{status:503,code:'SERVICE_UNAVAILABLE',outcome:'unknown',details:[]});return remove(...args);};
+  sessions.close=async()=>{calls.push('close');return {};};
+  orders.update=async(_id:string,body:{customer_id:string})=>{calls.push('bind');f.order.customer_id=body.customer_id;return f.order;};
+  await assert.rejects(()=>f.app.read('chk_fixture',user));
+  assert.deepEqual(calls,['release'],'nothing closed or bound after a failed release');
+  failRelease=false;
+  await f.app.read('chk_fixture',user);
+  assert.deepEqual(calls,['release','release','close','bind']);
+  assert.ok(f.app.displayNotices(f.record()).includes('reward_released_signed_in'));
+  assert.equal(f.app.displayNotices(f.record()).includes('reward_released'),false);
+}));
