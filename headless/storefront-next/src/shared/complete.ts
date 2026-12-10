@@ -1,5 +1,14 @@
 import type { CheckoutState } from './types.ts';
 
+/**
+ * True while a paid order's confirmation should wait for the card the buyer chose to save. Flint records that card
+ * a few seconds after the payment succeeds, and only then does the session's `payment_method_save` say how to confirm
+ * it. `expected` says the payment asked Flint to keep the card until the buyer confirms it after paying.
+ */
+export function savedCardOnTheWay(state: CheckoutState, expected: boolean): boolean {
+  return expected && deriveCompleteState(state) === 'paid' && !state.session.payment_method_save && !state.attempt?.payment_method_save;
+}
+
 export type CompleteState = 'paid' | 'bank_processing' | 'subscription_active' | 'subscription_trialing' | 'confirming' | 'partially_paid';
 
 export function deriveCompleteState(state: CheckoutState): CompleteState {

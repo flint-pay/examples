@@ -12,6 +12,9 @@ import {Store} from '../../src/server/store/db.ts';
 import type {ActionRecord,CheckoutRecord} from '../../src/server/store/db.ts';
 import {condition} from '../../src/server/flint/errors.ts';
 import {flintError,flintErrorBody} from './support/flint-error.ts';
+import type {ReadCheckout} from '../../src/server/flint/checkouts.ts';
+import {savedCardOnTheWay} from '../../src/shared/complete.ts';
+import type {CheckoutState} from '../../src/shared/types.ts';
 
 function fixture(){
   const store=new Store(':memory:');
@@ -70,4 +73,33 @@ for(const [label,kind,error] of [
     assert.equal(await f.mutate('999999',call,kind),'confirmed');assert.deepEqual(calls[1],calls[0]);
     assert.equal(f.actions().length,1);assert.equal(f.actions()[0]?.status,'succeeded');assert.equal(f.actions()[0]?.idempotency_key,pending.idempotency_key);
   }finally{f.close();}
+});
+
+test('a payment that keeps the card for the buyer to confirm is remembered, and any other payment clears it',()=>{
+  const f=fixture();
+  const checkouts=Object.assign(Object.create(Checkouts.prototype) as Checkouts,{store:f.store});
+  const read=(requiresCode:boolean)=>({record:checkouts.record('chk_fixture'),session:{save_payment_method_requires_verification:requiresCode}}) as unknown as ReadCheckout;
+  const awaiting=()=>checkouts.details(checkouts.record('chk_fixture')).awaiting_card_save;
+  try{
+    checkouts.rememberCardSave(read(false),{save_payment_method:true,save_payment_method_phone:'+14155552671'});
+    assert.equal(awaiting(),true);
+    // The rest of the checkout's details are kept.
+    assert.deepEqual(checkouts.details(checkouts.record('chk_fixture')).verification,f.verification);
+    checkouts.rememberCardSave(read(false),{save_payment_method:true});
+    assert.equal(awaiting(),undefined,'a card saved without a code waits for nothing');
+    checkouts.rememberCardSave(read(true),{save_payment_method:true});
+    assert.equal(awaiting(),true,'a card that needs an emailed code waits for it');
+    checkouts.rememberCardSave(read(true),{save_payment_method:false});
+    assert.equal(awaiting(),undefined);
+  }finally{f.close();}
+});
+
+test('the confirmation waits for the saved card only until Flint reports it, and not for a payment that skipped the save',()=>{
+  const paid=(extra:{session?:object;attempt?:object}={})=>({kind:'order',next:'done',order:{payment_status:'paid'},session:{status:'paid',...extra.session},attempt:extra.attempt??null}) as unknown as CheckoutState;
+  assert.equal(savedCardOnTheWay(paid(),true),true);
+  assert.equal(savedCardOnTheWay(paid(),false),false);
+  assert.equal(savedCardOnTheWay(paid({session:{payment_method_save:{status:'pending',email_confirmation_required:false}}}),true),false);
+  assert.equal(savedCardOnTheWay(paid({attempt:{status:'succeeded',is_resumable:false,payment_method_save:{status:'not_saved',reason:'payment_method_not_saveable'}}}),true),false);
+  const confirming={...paid(),order:{payment_status:'unpaid'}} as unknown as CheckoutState;
+  assert.equal(savedCardOnTheWay(confirming,true),false);
 });

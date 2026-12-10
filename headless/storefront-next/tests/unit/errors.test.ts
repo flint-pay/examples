@@ -30,6 +30,7 @@ const cases:[string,SdkError,string|undefined,string][]=[
   ['a wrong verification code',flintError(400,'INVALID_REQUEST',{code:'INVALID_VALUE',param:'code'}),'verification','CUSTOMER_VERIFICATION_CODE_INVALID'],
   ['a gift card code that is not valid',flintError(400,'INVALID_REQUEST',{code:'INVALID_VALUE',param:'code'}),undefined,'INVALID_REQUEST'],
   ['an invalid time zone',flintError(400,'INVALID_REQUEST',{code:'INVALID_VALUE',param:'timezone'}),undefined,'INVALID_TIMEZONE'],
+  ['a number Flint cannot text to confirm a saved card',flintError(400,'INVALID_REQUEST',{code:'INVALID_VALUE',param:'save_payment_method_phone'}),'payment','SAVE_PHONE_INVALID'],
   ['an email another customer uses',flintError(409,'ALREADY_EXISTS',{param:'email'}),undefined,'CUSTOMER_EMAIL_ALREADY_USED'],
   ['a saved card code quota',flintError(409,'LIMIT_REACHED',{reason:'saved_card_codes'}),undefined,'PAYMENT_METHOD_SAVE_CODE_LIMIT_REACHED'],
   ['a verification code quota',flintError(409,'LIMIT_REACHED',{reason:'verification_codes'}),undefined,'CUSTOMER_VERIFICATION_RATE_LIMITED'],

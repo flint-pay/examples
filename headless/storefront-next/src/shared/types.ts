@@ -299,6 +299,8 @@ export type PaymentAttempt = {
   pending_actions?: { pending_action_id: string; action_type: string }[];
   /** App-added helper for dedupe: the id of the open pending action. */
   pending_action_id?: string;
+  /** Set when the buyer asked to save the card and the payment went ahead without saving it. */
+  payment_method_save?: { status: string; reason?: string } | null;
 };
 
 export type NextStep =

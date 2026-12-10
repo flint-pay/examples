@@ -1,6 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
 import { copy, fill } from '@/shared/copy.ts';
-import { deriveCompleteState, trialSetupNotStarted } from '@/shared/complete.ts';
+import { deriveCompleteState, savedCardOnTheWay, trialSetupNotStarted } from '@/shared/complete.ts';
 import { addressLine, formatDay, titleCase } from '@/shared/format.ts';
 import { formatMoney, isPositive } from '@/shared/money.ts';
 import type { CheckoutState, CheckoutSubscription } from '@/shared/types.ts';
@@ -9,7 +9,7 @@ import { buyerSafe } from '@/server/flint/projection.ts';
 import { pageVisitor } from '@/server/session.ts';
 import { projectState } from '@/server/checkout-view.ts';
 import { AmountRows, SummaryLines } from '@/components/checkout/CheckoutClient.tsx';
-import { CompletePoller, EarnedPoller, ReceiptButton, SaveCardPanel } from '@/components/checkout/CompleteClient.tsx';
+import { CompletePoller, EarnedPoller, ReceiptButton, SaveCardPanel, SaveCardWaiting } from '@/components/checkout/CompleteClient.tsx';
 import { earnedMessage, pointsText, type PointsName } from '@/shared/loyalty.ts';
 import { ErrorNotice, MoneyText, Notices } from '@/components/ui.tsx';
 import { BankIcon, CheckIcon, ClockIcon } from '@/components/icons.tsx';
@@ -29,6 +29,7 @@ export default async function CompletePage({ params }: Props) {
   }
   let state: CheckoutState;
   let paidSignal = false;
+  let cardOnTheWay = false;
   try {
     const current = await projectState(rt, ref, user);
     state = current.state;
@@ -46,6 +47,7 @@ export default async function CompletePage({ params }: Props) {
     const order = current.read.order;
     if (current.read.record.cart_id && ['paid', 'bank_processing'].includes(rt.checkouts.record(ref).status)) rt.carts.complete(current.read.record.checkout_ref, order);
     paidSignal = Boolean(rt.store.get('SELECT * FROM order_signals WHERE order_id=?', order.order_id));
+    cardOnTheWay = savedCardOnTheWay(state, Boolean(rt.checkouts.details(current.read.record).awaiting_card_save));
   } catch (error) {
     if (error && typeof error === 'object' && 'digest' in error) throw error;
     console.error(error);
@@ -119,7 +121,7 @@ export default async function CompletePage({ params }: Props) {
             {paid && isPositive(paid) ? <p className="summary-row summary-strong"><span>{copy.complete.paidAmount}</span> <MoneyText value={paid} text={formatMoney(paid)} /></p> : null}
             {paidSignal ? <p className="hint flush" data-testid="sf-paid-signal"><CheckIcon className="inline-icon" /> {copy.complete.paidSignal}</p> : null}
             {view === 'paid' || view === 'bank_processing' ? <LoyaltyEarned state={state} balance={balance} poll={view === 'paid'} /> : null}
-            {view === 'paid' ? <SaveCardPanel state={state} csrf={session.csrf_token} /> : null}
+            {view === 'paid' ? (cardOnTheWay ? <SaveCardWaiting href={`${path}/complete`} /> : <SaveCardPanel state={state} csrf={session.csrf_token} />) : null}
             {view === 'paid' ? <p className="hint flush" data-testid="sf-receipt-note">{copy.complete.receiptNote}</p> : null}
             {view === 'paid' ? <ReceiptButton checkoutRef={state.checkout_ref} email={email} csrf={session.csrf_token} /> : null}
             <div className="actions">{accountLink}<a className="button-link" href="/">{copy.complete.continueShopping}</a></div>
