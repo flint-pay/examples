@@ -42,6 +42,7 @@ import {renderPage} from './views/index.ts';
 import {trialSetupNotStarted} from './views/pages/complete.ts';
 import type {CheckoutState} from './views/types.ts';
 import {hasAffirmAction} from '../public/js/checkout-logic.js';
+import {trustedClientIp} from './security/client-ip.ts';
 
 type Env={Bindings:{incoming?:IncomingMessage};Variables:{session:Session;user:User|undefined;requestId:string;returnNext?:string;form?:ViewContext['form']}};
 export type AppOptions={config:Config;preflight:Preflight;client?:Client;store?:Store;identity?:IdentityStore};
@@ -85,7 +86,8 @@ export function createApp(options:AppOptions){
   function cookie(c:Context<Env>,token:string){c.header('Set-Cookie',undefined);setCookie(c,config.cookieName,token,{httpOnly:true,secure:config.appOrigin.startsWith('https:'),sameSite:'Lax',path:'/',maxAge:30*24*60*60});}
   function requireUser(c:Context<Env>):User{const user=c.get('user');if(!user||user.status==='closed')throw new LocalError('SESSION_ENDED',401);return user;}
   function limited(c:Context<Env>,kind:string,count:number,window:number,emailKey='',ipCount=count){
-    const session=c.get('session');const ip=c.env?.incoming?.socket.remoteAddress??'direct';
+    // With TRUSTED_CLIENT_IP_HEADER set, the trusted proxy's header names the buyer; otherwise the connection's address.
+    const session=c.get('session');const ip=(config.trustedClientIpHeader?trustedClientIp(c.req.header(config.trustedClientIpHeader)):undefined)??c.env?.incoming?.socket.remoteAddress??'direct';
     if(!limits.take(`${kind}:session:${session.session_hash}`,count,window)||!limits.take(`${kind}:ip:${ip}:${digest(emailKey)}`,ipCount,window))throw new LocalError('RATE_LIMITED',429);
   }
   async function page(c:Context<Env>,pageId:PageId,data:Record<string,unknown>={},status:ContentfulStatusCode=200,error?:ReturnType<typeof appError>,notices:string[]=[]){

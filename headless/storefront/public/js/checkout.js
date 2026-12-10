@@ -1480,6 +1480,7 @@ async function mountOnce(options) {
       guidance: guidanceSource,
       kind: app.state.kind,
       saveOffered: Boolean($('#save-card')),
+      businessName: boot.store,
       excludeAffirm: app.excludeAffirm,
       amount,
       mounts: {

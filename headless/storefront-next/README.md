@@ -44,6 +44,10 @@ For production, `npm run build && npm start`. Serve it over HTTPS and see [Befor
 
 Combined mode works as described in [Headless examples](../README.md#run-both-apps-together-combined-mode). Point both apps at the same identity database and cookie name, and set `ACCOUNT_APP_ORIGIN=http://localhost:4200` here.
 
+## Behind a proxy
+
+Rate limits use the address the nearest proxy appends to `X-Forwarded-For`. Behind a CDN, that's the CDN's address, which many buyers share. When a proxy that overwrites a client address header handles every request, set `TRUSTED_CLIENT_IP_HEADER` to that header, such as `cf-connecting-ip` behind Cloudflare. Leave it unset if the app can be reached without that proxy, or callers could choose their own address. Pages are sent with `Cache-Control: no-transform`, so a CDN leaves them as the app rendered them.
+
 ## Tests
 
 | Command | What it runs |

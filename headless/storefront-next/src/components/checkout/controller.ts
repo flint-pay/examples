@@ -755,6 +755,7 @@ export class CheckoutController {
         guidance: source,
         kind: this.state.kind,
         saveOffered: this.saveOffered(),
+        businessName: this.store,
         excludeAffirm: this.excludeAffirm,
         amount,
         mounts: { payment: paymentNode, wallets: document.getElementById('express-checkout'), messaging: document.getElementById('affirm-messaging') },

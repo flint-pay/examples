@@ -2,16 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 // The adapter reads window.Stripe, so a stand-in records the options each Elements group is created with.
-type Group = { options: Record<string, any>; created: string[] };
+type Group = { options: Record<string, any>; created: string[]; elementOptions: Record<string, any> };
 const groups: Group[] = [];
 const element = () => ({ on() {}, mount() {}, destroy() {}, clear() {}, update() {} });
 (globalThis as any).window = {
   setTimeout,
   Stripe: () => ({
     elements(options: Record<string, any> = {}) {
-      const group: Group = { options, created: [] };
+      const group: Group = { options, created: [], elementOptions: {} };
       groups.push(group);
-      return { create: (type: string) => (group.created.push(type), element()), update() {}, submit: async () => ({}) };
+      return { create: (type: string, elementOptions: Record<string, any> = {}) => (group.created.push(type), (group.elementOptions[type] = elementOptions), element()), update() {}, submit: async () => ({}) };
     },
   }),
 };
@@ -36,7 +36,7 @@ const mount = () => ({ payment: {} as HTMLElement, wallets: {} as HTMLElement, w
 async function start(stripeGuidance: ReturnType<typeof guidance>, kind: 'order' | 'subscription', excludeAffirm = false) {
   groups.length = 0;
   await createStripePayment({
-    guidance: stripeGuidance, kind, saveOffered: false, excludeAffirm, amount: stripeGuidance.elements.mode === 'setup' ? null : amount,
+    guidance: stripeGuidance, kind, saveOffered: false, businessName: 'Cedar & Stone', excludeAffirm, amount: stripeGuidance.elements.mode === 'setup' ? null : amount,
     mounts: mount(), onChange() {}, onReady() {}, onWalletClick: () => true, onWalletConfirm: async () => {},
     getBilling: () => ({ name: 'Test Buyer', email: 'buyer@example.test' }), getShipping: () => null,
   } as never);
@@ -64,4 +64,10 @@ test('the wallet Elements drop Affirm when the checkout excludes it, like the Pa
   const { payment, wallet } = await start(guidance('payment'), 'order', true);
   assert.deepEqual(wallet.paymentMethodTypes, ['card', 'us_bank_account']);
   assert.deepEqual(wallet, payment);
+});
+
+test('the Payment Element names the store, so mandate text says who will charge the buyer', async () => {
+  await start(guidance('payment'), 'subscription');
+  const payment = groups.find((group) => group.created.includes('payment'))!;
+  assert.deepEqual(payment.elementOptions.payment.business, { name: 'Cedar & Stone' });
 });
