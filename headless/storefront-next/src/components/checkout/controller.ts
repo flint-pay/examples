@@ -202,8 +202,16 @@ export class CheckoutController {
   private async saveContactIfDirty() {
     if (this.contactEdits.dirty) await this.saveContact();
   }
+  /**
+   * A subscription signup that acts for no customer. When its email belongs to an existing customer, Flint needs the
+   * buyer to confirm it with a code before the renewal card can be saved.
+   */
+  signupNeedsIdentity() {
+    return this.state.kind === 'subscription' && !this.state.order.customer_id;
+  }
   private maybeStartVerification(email: string) {
-    if (!this.state.session.save_payment_method_requires_verification) return;
+    const signup = this.signupNeedsIdentity();
+    if (!signup && !this.state.session.save_payment_method_requires_verification) return;
     const key = email.toLowerCase();
     if (!logic.looksLikeEmail(email) || this.verifiedEmail === key) return;
     this.verifiedEmail = key;
@@ -214,9 +222,13 @@ export class CheckoutController {
         if (this.verifiedEmail === key) this.verifiedEmail = '';
         return;
       }
-      const result = await this.request('POST', '/verification', { purpose: 'use_saved_payment_methods', channel: 'auto', email });
+      // For a signup, Flint emails a code only when the email belongs to an existing customer, so the code step can
+      // come before the card. Otherwise it opens details the buyer saved earlier.
+      const purpose = signup ? 'save_payment_method' : 'use_saved_payment_methods';
+      const result = await this.request('POST', '/verification', { purpose, channel: 'auto', email });
       if (result.ok) await this.reload();
-      // CUSTOMER_VERIFICATION_NOT_SENT and other failures show nothing: this never holds payment.
+      // A refusal (nothing sent) and other failures show nothing: this never holds payment. A signup that still needs
+      // a code is asked for one when Pay is pressed.
     });
   }
   skipVerification() {
@@ -227,7 +239,8 @@ export class CheckoutController {
   async emailCodeInstead() {
     await this.uiJobs.run(async () => {
       // The email is read at its turn, after the contact save that leaving the field queued.
-      const result = await this.request('POST', '/verification', { purpose: 'use_saved_payment_methods', channel: 'email', email: this.snap.contact.email.trim() });
+      const purpose = this.state.verification?.purpose === 'save_payment_method' ? 'save_payment_method' : 'use_saved_payment_methods';
+      const result = await this.request('POST', '/verification', { purpose, channel: 'email', email: this.snap.contact.email.trim() });
       if (result.ok) await this.reload();
       else this.showJobError('verification', this.errorText(result.error, 'customer_verification_unavailable'));
     });
@@ -442,7 +455,15 @@ export class CheckoutController {
       this.showJobError('delivery', this.afterQuote);
       this.afterQuote = '';
     }
-    if (kind === 'verification-confirm') await this.loadSavedMethods();
+    if (kind === 'verification-confirm') {
+      if (this.state.kind === 'subscription') {
+        // The checkout now acts for the buyer's customer. The card stays in the form, so Pay works straight away.
+        this.announce(this.msg('email_confirmed'));
+        if (this.snap.message?.text === this.msg('customer_verification_required')) this.set({ message: null });
+        this.focus('pay-button');
+      }
+      await this.loadSavedMethods();
+    }
     const focus = kind.startsWith('delivery') || kind === 'pickup-locations' ? 'delivery-title' : kind === 'billing-address' ? 'billing-title' : kind.startsWith('discount') ? 'discount-title' : kind.startsWith('gift-card') ? 'gift-title' : kind === 'tip' ? 'tip-title' : '';
     if (focus && kind !== 'delivery-quote' && kind !== 'pickup-locations' && kind !== 'tip') this.focus(focus);
     if (kind === 'delivery-select') this.set({ deliveryOpen: 0 });
@@ -734,6 +755,7 @@ export class CheckoutController {
         guidance: source,
         kind: this.state.kind,
         saveOffered: this.saveOffered(),
+        businessName: this.store,
         excludeAffirm: this.excludeAffirm,
         amount,
         mounts: { payment: paymentNode, wallets: document.getElementById('express-checkout'), messaging: document.getElementById('affirm-messaging') },
@@ -950,6 +972,10 @@ export class CheckoutController {
       case 'PAYMENT_SOURCE_UNAVAILABLE':
         this.flow?.clearPayment();
         break;
+      case 'CUSTOMER_VERIFICATION_REQUIRED':
+        // Nothing was charged. The buyer confirms their email with a code, then presses Pay again with the same card.
+        await this.requestSignupCode();
+        return false;
       default:
         break;
     }
@@ -960,6 +986,26 @@ export class CheckoutController {
     if (code === 'PAYMENT_ACTION_WINDOW_TOO_SHORT' || code === 'PAYMENT_METHOD_DECLINED') this.excludeAffirm = code === 'PAYMENT_METHOD_DECLINED';
     this.setPaymentState('ready', { message: this.errorText(error) });
     return false;
+  }
+
+  /** Emails the signup code that payment asked for and shows the code step. */
+  private async requestSignupCode() {
+    const email = this.snap.contact.email.trim();
+    // A code sent for this email as the buyer left the field still works, so it is not sent again. The stored code's
+    // own email decides, not the last email an automatic request was tried for, which may have failed.
+    const open = logic.signupCodeOpenFor(this.state, email);
+    this.verifiedEmail = email.toLowerCase();
+    if (!open) {
+      const sent = await this.request('POST', '/verification', { purpose: 'save_payment_method', channel: 'email', email });
+      if (!sent.ok) {
+        this.setPaymentState('ready', { message: this.errorText(sent.error, 'customer_verification_unavailable') });
+        return;
+      }
+    }
+    await this.reload();
+    this.set({ verificationSkipped: '' });
+    this.setPaymentState('ready', { message: this.msg('customer_verification_required'), tone: 'info', focus: false });
+    this.focus('returning-code');
   }
 
   /** A refreshed order can rotate the return address while the Elements stay the same; the open form takes it in place. */

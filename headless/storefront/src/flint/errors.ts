@@ -37,6 +37,9 @@ export function condition(error:unknown,scope?:ErrorScope):string|undefined{
     case 'LIMIT_EXCEEDED':return scope==='payment'&&error.status===409?'GIFT_CARD_INSUFFICIENT_VALUE':error.code;
     case 'DELIVERY_REQUOTE_REQUIRED':return reason==='quote_expired'?'DELIVERY_QUOTE_EXPIRED':reason==='selection_changed'?'DELIVERY_SELECTION_CHANGED':'DELIVERY_QUOTE_STALE';
     case 'PAYMENT_ATTEMPT_ACTIVE':return 'ORDER_PAYMENT_ATTEMPT_ACTIVE';
+    // Card-testing protection: too many unsuccessful card payments for this checkout, card or email within the hour.
+    // Its Retry-After runs to the end of that window, unlike a short burst limit.
+    case 'RATE_LIMIT_EXCEEDED':return scope==='payment'&&(error.retryAfterMs??0)>60_000?'CARD_ATTEMPTS_LIMITED':error.code;
     case 'OPERATION_IN_PROGRESS':return scope==='payment'?'PAYMENT_ATTEMPT_STILL_PROCESSING':error.code;
     case 'PAYMENT_OPTION_UNAVAILABLE':return reason==='action_window_too_short'?'PAYMENT_ACTION_WINDOW_TOO_SHORT':error.code;
     case 'ACTION_NOT_ALLOWED':
@@ -45,6 +48,8 @@ export function condition(error:unknown,scope?:ErrorScope):string|undefined{
         if(reason==='terminal_status')return 'PAYMENT_SOURCE_UNAVAILABLE';
         if(reason==='unsupported_state')return 'PAYMENT_ATTEMPT_NOT_RESUMABLE';
         if(reason==='configuration_required'&&resource_type==='order')return 'ORDER_TAX_NOT_READY';
+        // A subscription signup whose email belongs to an existing customer: the buyer confirms it with a code, then pays again.
+        if(reason==='verification_required'&&param==='save_payment_method')return 'CUSTOMER_VERIFICATION_REQUIRED';
       }
       return error.code;
     case 'FORBIDDEN':return reason==='checkout_recovery_restricted'?'CHECKOUT_RECOVERY_RESTRICTED':reason==='checkout_session_payment_required'?'CHECKOUT_SESSION_PAYMENT_REQUIRED':error.code;

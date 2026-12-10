@@ -103,11 +103,14 @@ export class PaymentEngine {
     this.store.run("UPDATE actions SET status='succeeded',attempt_id=?,body=NULL WHERE action_id=?",attempt?.order_payment_attempt_id??null,job.action_id);
   }
   async attempt(record:CheckoutRecord,order:Order,managedRead=false):Promise<OrderPaymentAttempt|undefined>{
-    if(order.active_payment_attempt)return order.active_payment_attempt;
-    if(!record.last_attempt_id)return undefined;
-    if(!record.checkout_auth_token||managedRead)return this.client.orders.getPaymentAttempt(record.order_id!,record.last_attempt_id,undefined,this.auth.merchant());
-    try{return await this.client.orders.getPaymentAttempt(record.order_id!,record.last_attempt_id,undefined,this.auth.checkout(record));}
-    catch(error){if(!sessionEnded(error))throw error;return this.client.orders.getPaymentAttempt(record.order_id!,record.last_attempt_id,undefined,this.auth.merchant());}
+    // An order read leaves URL actions out of its active attempt; only an explicit attempt read carries them.
+    const active=order.active_payment_attempt;
+    if(active&&active.status!=='requires_action')return active;
+    const id=active?.order_payment_attempt_id??record.last_attempt_id;
+    if(!id)return undefined;
+    if(!record.checkout_auth_token||managedRead)return this.client.orders.getPaymentAttempt(record.order_id!,id,undefined,this.auth.merchant());
+    try{return await this.client.orders.getPaymentAttempt(record.order_id!,id,undefined,this.auth.checkout(record));}
+    catch(error){if(!sessionEnded(error))throw error;return this.client.orders.getPaymentAttempt(record.order_id!,id,undefined,this.auth.merchant());}
   }
   remember(record:CheckoutRecord,attempt:OrderPaymentAttempt|undefined){
     if(attempt)this.store.run('UPDATE checkouts SET last_attempt_id=?,updated_at=? WHERE checkout_ref=?',attempt.order_payment_attempt_id,Date.now(),record.checkout_ref);

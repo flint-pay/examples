@@ -6,7 +6,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  addToCart, CARDS, completeChallenge, ensureTestMode, enterCard, fillBillingAddressIfRequired, fillContact, payNow, pickUpAtRoastery,
+  addToCart, CARDS, completeChallenge, ensureTestMode, waitForChallenge, enterCard, fillBillingAddressIfRequired, fillContact, payNow, pickUpAtRoastery,
   requireAcceptance, shipToAddress, shipToTexas, startCheckout, watchConsole, watchFlintHosts,
 } from './support/staging.ts';
 
@@ -35,7 +35,9 @@ test('SF-04 discount before delivery applies; an invalid code shows copy; a code
     page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/discount')),
     page.getByTestId('sf-discount-apply').click(),
   ]);
-  expect(rejectedDiscount.status()).toBe(400);
+  // Flint declines an unknown code with 409 PROMOTION_DECLINED (reason code_invalid); the order is unchanged.
+  expect(rejectedDiscount.status()).toBe(409);
+  expect((await rejectedDiscount.json()).error?.code).toBe('PROMOTION_DECLINED');
   await expect(page.locator('[data-job-error="discount"]')).toHaveText("That code can't be used on this order.");
   await page.getByTestId('sf-discount-code').fill('WELCOME10');
   await page.getByTestId('sf-discount-apply').click();
@@ -120,7 +122,8 @@ test('SF-09 interrupted payment: reload during the challenge, and a lost pay res
   await shipToTexas(page);
   await enterCard(page, CARDS.challenge);
   await payNow(page);
-  await expect(page.getByTestId('sf-payment')).toHaveAttribute('data-state', /authenticating|resuming/, { timeout: 60_000 });
+  // Flint answers with a url action, so the buyer leaves for the bank's page. Reload there, then finish.
+  await waitForChallenge(page);
   await page.reload();
   await completeChallenge(page, 'complete');
   await expect(page.getByTestId('sf-complete-status')).toHaveAttribute('data-status', 'paid', { timeout: 60_000 });

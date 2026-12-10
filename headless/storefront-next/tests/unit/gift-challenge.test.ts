@@ -48,7 +48,7 @@ test('U6 configuration follows Flint page-origin rules and the fixed challenge o
   assert.equal(challengeOrigin(env.FLINT_API_BASE_URL),origin);assert.equal(challengeOrigin('https://api.withflintpay.com'),'https://checkout.withflintpay.com');assert.throws(()=>challengeOrigin('https://evil.example'));
 });
 test('U7 only frame-src admits the configured challenge origin',()=>{
-  const headers=securityHeaders({giftChallengeOrigin:origin}),csp=headers['Content-Security-Policy'];assert.equal(csp.split(origin).length,2);assert.match(csp,/frame-ancestors 'none'/);assert.match(csp,new RegExp('frame-src[^;]*'+origin.replaceAll('.','\\.')));assert.equal(csp.includes('*.withflintpay.com'),false);
+  const headers=securityHeaders({giftChallengeOrigin:origin}),csp=headers['Content-Security-Policy'];assert.equal(csp.split(origin).length,2);assert.match(csp,/frame-ancestors 'none'/);assert.match(csp,new RegExp('frame-src[^;]*'+origin.replaceAll('.','\\.')));assert.equal(csp.includes('*.withflintpay.com'),false);assert.match(headers['Cache-Control']!,/\bno-transform\b/);
   for(const directive of ['script-src','connect-src'])assert.equal(csp.split(';').find(part=>part.trim().startsWith(directive))?.includes(origin),false);
 });
 test('U9 challenge authority is removed from log text',()=>{for(const raw of ['gccp_fixture-proof','gccf_fixture.token','/gift-card-challenge/frame.token'])assert.equal(redact(raw),'[redacted]');});

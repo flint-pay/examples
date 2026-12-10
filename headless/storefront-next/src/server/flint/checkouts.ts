@@ -1,5 +1,6 @@
 import type {Client,Order,CheckoutSession,DeliveryQuoteChoiceGroupResource,Address,DeliveryPickupAvailabilityLocationResource,DeliveryAddressRequestInput,DeliveryBuyerLocationRequestInput,OrderTaxLocationFullAddressRequestInput,Subscription} from '@flintpay/node';
 import {createHash} from 'node:crypto';
+import {TIP_PERCENTS} from '../../shared/checkout-logic.ts';
 import type {Auth} from './auth.ts';
 import {LocalError,unknownOutcome,appError,condition,sessionEnded} from './errors.ts';
 import {SdkError,errors} from '@flintpay/node';
@@ -21,7 +22,18 @@ import {attemptOpen} from '../payments/next-step.ts';
 export type Quote={delivery_quote_id:string;choice_groups:DeliveryQuoteChoiceGroupResource[];expires_at:string;input_requirements:unknown[];buyer_reasons?:string[];status:string};
 export type PickupPreviewLocation={location_id:string;name:string;address?:Address;distance_meters?:number;delivery_method_ids:string[]};
 export type PickupPreview={postal_code:string;country:string;evaluated_at:string;locations:PickupPreviewLocation[]};
-export type Details={name?:string;contact?:{email?:string|null;phone?:string|null};billing_address?:OrderTaxLocationFullAddressRequestInput;customer_billing_address?:OrderTaxLocationFullAddressRequestInput;delivery_quote?:Quote;delivery_selection?:{delivery_selection_id?:string;[key:string]:unknown};pickup_preview?:PickupPreview;quote_basis?:{selection_id:string|null};quote_input?:{destination_address?:DeliveryAddressRequestInput;buyer_location?:DeliveryBuyerLocationRequestInput;pickup_location_id?:string};verification?:{customer_verification_id:string;status:string;purpose?:string;channel?:string;email?:string;phone_last_digits?:string};receipt_sent_at?:number;gift_origin_replaced_at?:number};
+export type Details={name?:string;contact?:{email?:string|null;phone?:string|null};billing_address?:OrderTaxLocationFullAddressRequestInput;customer_billing_address?:OrderTaxLocationFullAddressRequestInput;delivery_quote?:Quote;delivery_selection?:{delivery_selection_id?:string;[key:string]:unknown};pickup_preview?:PickupPreview;quote_basis?:{selection_id:string|null};quote_input?:{destination_address?:DeliveryAddressRequestInput;buyer_location?:DeliveryBuyerLocationRequestInput;pickup_location_id?:string};verification?:{customer_verification_id:string;status:string;purpose?:string;channel?:string;email?:string;phone_last_digits?:string;requested_email?:string};receipt_sent_at?:number;gift_origin_replaced_at?:number};
+/**
+ * Saves the buyer's contact in the app's copy. A code step belongs to the email it was sent for, so a new email drops
+ * it: the buyer is asked again for the new one, or pays without a code when it needs none.
+ */
+export function applyContact(details:Details,contact:{email?:string|null;phone?:string|null},name?:string):void{
+  const sentFor=details.verification?.requested_email??details.contact?.email??null;
+  const changed=(value:string|null|undefined)=>(value??'').trim().toLowerCase()!==(sentFor??'').trim().toLowerCase();
+  if(contact.email!==undefined&&details.verification&&details.verification.purpose!=='confirm_saved_payment_method'&&changed(contact.email))delete details.verification;
+  details.contact={...details.contact,...contact};
+  if(name!==undefined)details.name=name;
+}
 export type ReadCheckout={record:CheckoutRecord;session:CheckoutSession;order:SourcedOrder;result:PaymentResult};
 export type MutationContext={order_version?:number;delivery_selection_id:string|null;delivery_quote_id?:string;customer_verification_id?:string};
 const displayNotices=new Set(['checkout_refreshed','delivery_released','total_changed','gift_card_changed','affirm_incomplete','payment_action_incomplete','trial_not_started','signed_in_mid_checkout','delivery_requoted']);
@@ -70,7 +82,10 @@ export class Checkouts {
   async launch(record:CheckoutRecord,customerId?:string,replaceCurrent=true):Promise<CheckoutRecord>{
     // An order session acts for the order's customer, so only a plan signup names the customer here.
     const common={surface:'headless' as const,page_origin:this.config.appOrigin,buyer_fields:{require_email:true as const},expires_in_seconds:this.config.checkoutTtl,payment_return_url:`${this.config.appOrigin}/checkout/${record.checkout_ref}/return`,external_reference_id:record.checkout_ref} satisfies Partial<CheckoutSessionCreateInput>;
-    const freshInput=record.order_id?{...common,type:'order' as const,order_id:record.order_id,...(replaceCurrent&&record.checkout_session_id?{replace_checkout_session_id:record.checkout_session_id}:{})}:{...common,type:'subscription_plan' as const,subscription_plan_id:record.subscription_plan_id!,...(customerId?{customer_id:customerId}:{})};
+    // Tips are offered on pickup orders. The checkout credential can set only the tips the session offers, and tipping
+    // is off by default, so the session names the presets the page shows instead of inheriting the business's settings.
+    const tip={enabled:true,tip_percent_options:[...TIP_PERCENTS],custom_tip_enabled:true};
+    const freshInput=record.order_id?{...common,type:'order' as const,order_id:record.order_id,tip,...(replaceCurrent&&record.checkout_session_id?{replace_checkout_session_id:record.checkout_session_id}:{})}:{...common,type:'subscription_plan' as const,subscription_plan_id:record.subscription_plan_id!,...(customerId?{customer_id:customerId}:{})};
     const previous=this.store.get<ActionRecord>('SELECT * FROM actions WHERE idempotency_key=?',`session-${record.checkout_ref}-${record.generation}`);
     const input=previous?.body?JSON.parse(previous.body) as typeof freshInput:freshInput;
     const launched=await this.action(record,'session_create',input,key=>this.client.checkoutSessions.create(input,this.auth.merchant(key)),`session-${record.checkout_ref}-${record.generation}`);
@@ -201,7 +216,7 @@ export class Checkouts {
   }
   project(read:ReadCheckout){
     const details=this.details(read.record);const next=this.payments.next(read.result);
-    const verification=details.verification?{status:'code_sent',purpose:details.verification.purpose,delivery_channel:details.verification.channel,masked_email:details.verification.email,phone_last_digits:details.verification.phone_last_digits}:undefined;
+    const verification=details.verification?{status:'code_sent',purpose:details.verification.purpose,delivery_channel:details.verification.channel,masked_email:details.verification.email,email:details.verification.requested_email,phone_last_digits:details.verification.phone_last_digits}:undefined;
     return {checkout_ref:read.record.checkout_ref,kind:read.record.kind,collection_kind:collectionKind(read.order,read.record.kind),session:safeSession(read.session),order:safeOrder(read.order),attempt:safeAttempt(read.result.attempt),next,
       payment_collection:buyerSafe(read.order.payment_collection??read.session.payment_collection),setup_collection:buyerSafe(read.order.setup_collection??read.session.setup_collection),
       delivery_quote:buyerSafe(details.delivery_quote),delivery_selection:buyerSafe(details.delivery_selection),pickup_locations:pickupLocations(details.pickup_preview),pickup_search:details.pickup_preview?{postal_code:details.pickup_preview.postal_code}:undefined,verification,

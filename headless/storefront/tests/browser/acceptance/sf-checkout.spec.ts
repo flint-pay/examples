@@ -35,7 +35,9 @@ test('SF-04 discount before delivery applies; an invalid code shows copy; a code
     page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/discount')),
     page.getByTestId('sf-discount-apply').click(),
   ]);
-  expect(rejectedDiscount.status()).toBe(400);
+  // Flint declines an unknown code with 409 PROMOTION_DECLINED (reason code_invalid); the order is unchanged.
+  expect(rejectedDiscount.status()).toBe(409);
+  expect((await rejectedDiscount.json()).error?.code).toBe('PROMOTION_DECLINED');
   await expect(page.locator('[data-job-error="discount"]')).toHaveText("That code can't be used on this order.");
   await page.getByTestId('sf-discount-code').fill('WELCOME10');
   await page.getByTestId('sf-discount-apply').click();

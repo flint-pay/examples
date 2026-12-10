@@ -9,7 +9,9 @@ test('SF-01 browse, add with a variant, change quantity, remove, empty cart', as
   const errors = watchConsole(page);
   const flint = watchFlintHosts(page);
   await ensureTestMode(page);
-  await page.goto('/');
+  const home = await page.goto('/');
+  // A CDN in front of the app must not rewrite pages: an injected script breaks the CSP and hydration.
+  expect(home?.headers()['cache-control'], 'pages are sent with no-transform').toContain('no-transform');
   await expect(page.getByTestId('sf-home')).toHaveAttribute('data-state', 'loaded');
   const listed = await page.getByTestId('sf-product-card-house-blend').locator('.card-price').textContent();
   await page.getByTestId('sf-product-card-house-blend').click();

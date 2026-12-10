@@ -141,6 +141,7 @@ This is starter code. Before you take real payments:
 - Review the Content Security Policy in `src/security/headers.ts` against Stripe's published directives, and keep an inventory of the scripts on your payment pages.
 - Replace the sample sign-in with your own identity system. You still need the Flint verification ID to link a buyer's earlier guest orders.
 - Use the API host that matches your key. Live keys need the live API host.
+- Behind a proxy or CDN, rate limits see the proxy's address, which many buyers share. When a proxy that overwrites a client address header handles every request, set `TRUSTED_CLIENT_IP_HEADER` to that header, such as `cf-connecting-ip` behind Cloudflare. Leave it unset if the app can be reached without that proxy, or callers could choose their own address.
 
 ## Limitations
 

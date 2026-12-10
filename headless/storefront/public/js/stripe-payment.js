@@ -150,6 +150,7 @@ function optionsForSaving(options, saving) {
  *   guidance: StripeGuidance,
  *   kind: 'order' | 'subscription',
  *   saveOffered: boolean,
+ *   businessName: string,
  *   excludeAffirm: boolean,
  *   amount: Money | null,
  *   mounts: { payment: HTMLElement, wallets: HTMLElement | null, walletsRegion: HTMLElement | null, messaging: HTMLElement | null },
@@ -195,7 +196,9 @@ export async function createStripePayment(options) {
   };
 
   const paymentElements = stripe.elements(baseOptions());
+  // The business name Stripe shows in mandate and terms text. Without it Stripe uses the Stripe account's name.
   const paymentElement = paymentElements.create('payment', {
+    business: { name: options.businessName },
     wallets: { applePay: 'never', googlePay: 'never' },
     ...(options.saveOffered ? { terms: { card: 'never' } } : {}),
     fields: { billingDetails: { name: 'never', email: 'never' } },

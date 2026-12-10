@@ -4,6 +4,7 @@ import {SdkError,errors} from '@flintpay/node';
 import type {CreateCheckoutSessionCustomerVerificationRequestInput,CreateCustomerAddressRequestInput,DeliveryAddressRequestInput,OrderTaxLocationFullAddressRequestInput,UpdateCustomerAddressRequestInput} from '@flintpay/node';
 import {LocalError,condition,facts} from './flint/errors.ts';
 import type {Quote,Details} from './flint/checkouts.ts';
+import {applyContact} from './flint/checkouts.ts';
 import {validProof} from './flint/gift-challenge.ts';
 import {buyerSafe} from './flint/projection.ts';
 import type {ActionRecord} from './store/db.ts';
@@ -21,7 +22,7 @@ import {paymentAnswer,projectState} from './checkout-view.ts';
 const ref=(ctx:RouteContext)=>ctx.ref!;
 const own=(ctx:RouteContext)=>ctx.rt.checkouts.owned(ref(ctx),ctx.session,ctx.user);
 const state=(ctx:RouteContext,result?:PaymentResult)=>projectState(ctx.rt,ref(ctx),ctx.user,result);
-const rate=async(ctx:RouteContext,kind:string,count:number,window:number)=>limited(ctx,await clientIp(),kind,count,window);
+const rate=async(ctx:RouteContext,kind:string,count:number,window:number,ipCount=count)=>limited(ctx,await clientIp(),kind,count,window,'',ipCount);
 
 /** Runs one change after confirming the buyer owns the checkout and it is readable, then answers with fresh state. */
 function job(run:(ctx:RouteContext)=>Promise<unknown>){
@@ -38,7 +39,7 @@ export const postContact=job(async ctx=>{
   const name=input.name===undefined?undefined:text(input.name,200);
   await checkouts.mutate(ref(ctx),'contact',{buyer_contact:contact,...(name===undefined?{}:{name})},async(record,key)=>{
     if(Object.keys(contact).length)await client.checkoutSessions.update(record.checkout_session_id!,{buyer_contact:contact},auth.checkout(record,key));
-    const details=checkouts.details(record);details.contact={...details.contact,...contact};if(name!==undefined)details.name=name;checkouts.saveDetails(record,details);
+    const details=checkouts.details(record);applyContact(details,contact,name);checkouts.saveDetails(record,details);
   });
 });
 
@@ -55,12 +56,16 @@ export const postVerification=job(async ctx=>{
   // Confirming a saved card sends to the number and email from the payment, so the buyer supplies neither and `auto` is refused.
   const confirming=purpose==='confirm_saved_payment_method';if(confirming&&channel==='auto')throw new LocalError('INVALID_INPUT');
   // Codes before payment keep their own allowance, and Flint allows 3 per channel to confirm a card.
-  if(confirming)await rate(ctx,'verification_confirm',6,15*60_000);else await rate(ctx,'verification',3,15*60_000);
+  // The page makes one automatic request as the buyer leaves the email field. Flint sends at most one code for it and
+  // caps those lookups itself, so they get a separate, larger allowance and never use up the buyer's resends.
+  if(confirming)await rate(ctx,'verification_confirm',6,15*60_000);
+  else if(channel==='auto')await rate(ctx,'verification_auto',5,15*60_000,30);
+  else await rate(ctx,'verification',3,15*60_000);
   const address=confirming||!input.email?undefined:email(input.email);
   try{
     await checkouts.mutate(ref(ctx),'checkout_verification',{purpose,channel,email:address},async(record,key)=>{
       const verified=await client.checkoutSessions.createCustomerVerification(record.checkout_session_id!,{purpose,channel,...(address?{email:address}:{})} as CreateCheckoutSessionCustomerVerificationRequestInput,auth.checkout(record,key));
-      const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits};checkouts.saveDetails(record,details);
+      const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits,...(address?{requested_email:address}:{})};checkouts.saveDetails(record,details);
     });
   }catch(error){throw verificationRefusal(error,{confirming,channel});}
 });

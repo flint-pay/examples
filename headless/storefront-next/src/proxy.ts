@@ -59,7 +59,9 @@ export function proxy(request: NextRequest) {
   response.headers.set('Referrer-Policy', 'same-origin');
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Permissions-Policy', 'payment=(self "https://js.stripe.com")');
-  response.headers.set('Cache-Control', 'no-store');
+  // no-transform keeps proxies and CDNs from rewriting pages: an edge that obfuscates the buyer's email injects a
+  // script the Content Security Policy blocks and changes the HTML React hydrates.
+  response.headers.set('Cache-Control', 'no-store, no-transform');
   // A read refreshes the cookie's lifetime. Writes leave it alone so sign-in and sign-out can replace it.
   const value = minted ?? (reading ? current : undefined);
   if (value) response.cookies.set(COOKIE_NAME, value, { httpOnly: true, secure: SECURE, sameSite: 'lax', path: '/', maxAge: 30 * 24 * 60 * 60 });

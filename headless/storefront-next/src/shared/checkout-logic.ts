@@ -304,7 +304,8 @@ export function serverBlockers(state: CheckoutState): string[] {
   if (attemptIsOpen(paymentState) || paymentState === 'recovery') blockers.push('attempt_open');
   const delivery = deliveryState(state);
   if (delivery !== null) {
-    if (!state.delivery_selection) blockers.push('delivery_selection_missing');
+    // A stale selection (for example after a discount changed the order) can't be paid for: the buyer chooses again.
+    if (!state.delivery_selection || delivery === 'stale') blockers.push('delivery_selection_missing');
     else if (state.delivery_selection.input_requirements?.length) blockers.push('delivery_input_required');
   }
   return blockers;
@@ -341,4 +342,13 @@ export const DECLINE_KEYS = new Set([
 export function declineKey(code: string | null | undefined): string {
   const key = (code ?? '').toLowerCase();
   return DECLINE_KEYS.has(key) ? key : 'decline_default';
+}
+
+/**
+ * True while a signup code sent for this email can still be confirmed. A code for another email doesn't count, so
+ * Pay asks for one for the email on the page.
+ */
+export function signupCodeOpenFor(state: CheckoutState, email: string): boolean {
+  const v = state.verification;
+  return v?.status === 'code_sent' && v.purpose === 'save_payment_method' && !!v.email && v.email.trim().toLowerCase() === email.trim().toLowerCase();
 }

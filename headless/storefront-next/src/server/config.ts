@@ -3,6 +3,7 @@ import { readBuild } from './build.ts';
 import type { Build } from './build.ts';
 import {isIP} from 'node:net';
 import {challengeOrigin} from './flint/gift-challenge.ts';
+import {trustedClientIpHeader} from './security/client-ip.ts';
 export type Config = {
   apiKey: string;
   apiBaseUrl: string;
@@ -16,6 +17,8 @@ export type Config = {
   accountOrigin?: string;
   checkoutTtl: number;
   storeName: string;
+  /** A header a trusted proxy sets to the buyer's address, used for rate limits. */
+  trustedClientIpHeader?: string;
   build?: Build;
 };
 
@@ -49,9 +52,11 @@ export function readConfig(env: Record<string, string | undefined> = process.env
   if (!Number.isInteger(checkoutTtl) || checkoutTtl < 60 || checkoutTtl > 86400) errors.push('CHECKOUT_SESSION_TTL_SECONDS: use 60 to 86400');
   const cookieName = env.SESSION_COOKIE_NAME || 'storefront_session';
   if (!/^[A-Za-z0-9_]{1,80}$/.test(cookieName)) errors.push('SESSION_COOKIE_NAME: letters, digits, and underscores only');
+  let clientIpHeader: string | undefined;
+  try { clientIpHeader = trustedClientIpHeader(env.TRUSTED_CLIENT_IP_HEADER); } catch (error) { errors.push((error as Error).message); }
   if (errors.length) throw new Error(errors.join('\n'));
   return {apiKey, apiBaseUrl, appOrigin, giftChallengeOrigin:challengeOrigin(apiBaseUrl), accountOrigin, checkoutTtl, cookieName, build:readBuild(env),
     sandboxGuard: env.FLINT_SANDBOX_ID || undefined, webhookSecret: env.FLINT_WEBHOOK_SECRET || undefined,
     identityDatabasePath: env.IDENTITY_DATABASE_PATH || './data/identity.sqlite',
-    appDatabasePath: env.APP_DATABASE_PATH || './data/storefront.sqlite', storeName: env.STORE_NAME || 'Cedar & Stone'};
+    appDatabasePath: env.APP_DATABASE_PATH || './data/storefront.sqlite', storeName: env.STORE_NAME || 'Cedar & Stone', trustedClientIpHeader: clientIpHeader};
 }

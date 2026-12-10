@@ -8,6 +8,7 @@ import {equalSecret,digest} from './identity/index.ts';
 import {requireVisitor,visitor} from './session.ts';
 import type {Visitor} from './session.ts';
 import {projectState} from './checkout-view.ts';
+import {trustedClientIp,trustedClientIpHeader} from './security/client-ip.ts';
 
 export type Body=Record<string,unknown>;
 export type RouteContext=Visitor&{req:Request;requestId:string;ref?:string;body:()=>Promise<Body>};
@@ -30,14 +31,21 @@ async function readBody(req:Request):Promise<Body>{
   return value as Body;
 }
 
-/** The client address for rate limits. Behind a proxy, trust only the address it appends. */
-export async function clientIp():Promise<string>{
-  const forwarded=(await headers()).get('x-forwarded-for');
+/**
+ * The client address for rate limits. With TRUSTED_CLIENT_IP_HEADER set, the address the trusted proxy puts there,
+ * such as Cloudflare's CF-Connecting-IP. Otherwise, or when that header is missing, the address the nearest proxy
+ * appends to X-Forwarded-For.
+ */
+export async function clientIp(trustedHeader=trustedClientIpHeader(process.env.TRUSTED_CLIENT_IP_HEADER)):Promise<string>{
+  const list=await headers();
+  const trusted=trustedHeader?trustedClientIp(list.get(trustedHeader)):undefined;
+  if(trusted)return trusted;
+  const forwarded=list.get('x-forwarded-for');
   return forwarded?.split(',').at(-1)?.trim()||'direct';
 }
 
-export function limited(found:Visitor,ip:string,kind:string,count:number,window:number,emailKey=''){
-  if(!found.rt.limits.take(`${kind}:session:${found.session.session_hash}`,count,window)||!found.rt.limits.take(`${kind}:ip:${ip}:${digest(emailKey)}`,count,window))throw new LocalError('RATE_LIMITED',429);
+export function limited(found:Visitor,ip:string,kind:string,count:number,window:number,emailKey='',ipCount=count){
+  if(!found.rt.limits.take(`${kind}:session:${found.session.session_hash}`,count,window)||!found.rt.limits.take(`${kind}:ip:${ip}:${digest(emailKey)}`,ipCount,window))throw new LocalError('RATE_LIMITED',429);
 }
 
 /**

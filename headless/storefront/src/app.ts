@@ -19,7 +19,7 @@ import {createClient} from './flint/client.ts';
 import {LocalError,appError,condition,errorStatus,facts,scopeOfPath,unknownOutcome} from './flint/errors.ts';
 import type {Preflight} from './flint/preflight.ts';
 import {Catalog} from './flint/catalog.ts';
-import {Checkouts} from './flint/checkouts.ts';
+import {Checkouts,applyContact} from './flint/checkouts.ts';
 import type {Quote,ReadCheckout,Details} from './flint/checkouts.ts';
 import {IdentityBinding} from './flint/identity-binding.ts';
 import {IdentityStore,normalizeEmail,verifyPassword,equalSecret,digest} from './identity/index.ts';
@@ -42,6 +42,7 @@ import {renderPage} from './views/index.ts';
 import {trialSetupNotStarted} from './views/pages/complete.ts';
 import type {CheckoutState} from './views/types.ts';
 import {hasAffirmAction} from '../public/js/checkout-logic.js';
+import {trustedClientIp} from './security/client-ip.ts';
 
 type Env={Bindings:{incoming?:IncomingMessage};Variables:{session:Session;user:User|undefined;requestId:string;returnNext?:string;form?:ViewContext['form']}};
 export type AppOptions={config:Config;preflight:Preflight;client?:Client;store?:Store;identity?:IdentityStore};
@@ -84,9 +85,10 @@ export function createApp(options:AppOptions){
   const jsonWanted=(c:Context<Env>)=>c.req.header('content-type')?.includes('application/json')||c.req.header('accept')?.includes('application/json')||/\/(state|attempt|saved-methods)$/.test(c.req.path);
   function cookie(c:Context<Env>,token:string){c.header('Set-Cookie',undefined);setCookie(c,config.cookieName,token,{httpOnly:true,secure:config.appOrigin.startsWith('https:'),sameSite:'Lax',path:'/',maxAge:30*24*60*60});}
   function requireUser(c:Context<Env>):User{const user=c.get('user');if(!user||user.status==='closed')throw new LocalError('SESSION_ENDED',401);return user;}
-  function limited(c:Context<Env>,kind:string,count:number,window:number,emailKey=''){
-    const session=c.get('session');const ip=c.env?.incoming?.socket.remoteAddress??'direct';
-    if(!limits.take(`${kind}:session:${session.session_hash}`,count,window)||!limits.take(`${kind}:ip:${ip}:${digest(emailKey)}`,count,window))throw new LocalError('RATE_LIMITED',429);
+  function limited(c:Context<Env>,kind:string,count:number,window:number,emailKey='',ipCount=count){
+    // With TRUSTED_CLIENT_IP_HEADER set, the trusted proxy's header names the buyer; otherwise the connection's address.
+    const session=c.get('session');const ip=(config.trustedClientIpHeader?trustedClientIp(c.req.header(config.trustedClientIpHeader)):undefined)??c.env?.incoming?.socket.remoteAddress??'direct';
+    if(!limits.take(`${kind}:session:${session.session_hash}`,count,window)||!limits.take(`${kind}:ip:${ip}:${digest(emailKey)}`,ipCount,window))throw new LocalError('RATE_LIMITED',429);
   }
   async function page(c:Context<Env>,pageId:PageId,data:Record<string,unknown>={},status:ContentfulStatusCode=200,error?:ReturnType<typeof appError>,notices:string[]=[]){
     const session=c.get('session');const user=c.get('user');const cart=carts.current(session,user);
@@ -184,7 +186,7 @@ export function createApp(options:AppOptions){
   app.post('/checkout/:ref/contact',async c=>job(c,async()=>{
     const input=await body(c);const contact:{email?:string|null;phone?:string|null}={};if(input.email!==undefined)contact.email=input.email===null||input.email===''?null:email(input.email);if(input.phone!==undefined)contact.phone=input.phone===null?null:phone(input.phone);
     const name=input.name===undefined?undefined:text(input.name,200);
-    await checkouts.mutate(c.req.param('ref'),'contact',{buyer_contact:contact,...(name===undefined?{}:{name})},async(record,key)=>{if(Object.keys(contact).length)await client.checkoutSessions.update(record.checkout_session_id!,{buyer_contact:contact},auth.checkout(record,key));const details=checkouts.details(record);details.contact={...details.contact,...contact};if(name!==undefined)details.name=name;checkouts.saveDetails(record,details);});
+    await checkouts.mutate(c.req.param('ref'),'contact',{buyer_contact:contact,...(name===undefined?{}:{name})},async(record,key)=>{if(Object.keys(contact).length)await client.checkoutSessions.update(record.checkout_session_id!,{buyer_contact:contact},auth.checkout(record,key));const details=checkouts.details(record);applyContact(details,contact,name);checkouts.saveDetails(record,details);});
   }));
   app.post('/checkout/:ref/timezone',async c=>job(c,async()=>{const timezone=text((await body(c)).timezone,100);try{await checkouts.mutate(c.req.param('ref'),'timezone',{timezone},(record,key)=>client.checkoutSessions.update(record.checkout_session_id!,{timezone},auth.checkout(record,key)));}catch(error){if(condition(error)!=='INVALID_TIMEZONE')throw error;}}));
   app.post('/checkout/:ref/verification',async c=>job(c,async()=>{
@@ -193,12 +195,16 @@ export function createApp(options:AppOptions){
     // Confirming a saved card sends to the number and email from the payment, so the buyer supplies neither and `auto` is refused.
     const confirming=purpose==='confirm_saved_payment_method';if(confirming&&channel==='auto')throw new LocalError('INVALID_INPUT');
     // Codes before payment keep their own allowance, and Flint allows 3 per channel to confirm a card.
-    if(confirming)limited(c,'verification_confirm',6,15*60_000);else limited(c,'verification',3,15*60_000);
+    // The page makes one automatic request as the buyer leaves the email field. Flint sends at most one code for it and
+    // caps those lookups itself, so they get a separate, larger allowance and never use up the buyer's resends.
+    if(confirming)limited(c,'verification_confirm',6,15*60_000);
+    else if(channel==='auto')limited(c,'verification_auto',5,15*60_000,'',30);
+    else limited(c,'verification',3,15*60_000);
     const address=confirming||!input.email?undefined:email(input.email);
     try{
       await checkouts.mutate(c.req.param('ref'),'checkout_verification',{purpose,channel,email:address},async(record,key)=>{
         const verified=await client.checkoutSessions.createCustomerVerification(record.checkout_session_id!,{purpose,channel,...(address?{email:address}:{})} as CreateCheckoutSessionCustomerVerificationRequestInput,auth.checkout(record,key));
-        const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits};checkouts.saveDetails(record,details);
+        const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits,...(address?{requested_email:address}:{})};checkouts.saveDetails(record,details);
       });
     }catch(error){throw verificationRefusal(error,{confirming,channel});}
   }));

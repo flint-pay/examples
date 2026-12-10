@@ -179,7 +179,7 @@ for(const code of ['VERSION_CONFLICT','CONCURRENT_MODIFICATION','LIMIT_EXCEEDED'
 });
 test('a known non-resumable active attempt clears the pay journal and stays read-only waiting',async()=>{
   const store=new Store(':memory:');let mutations=0;const current={...order(),active_payment_attempt:attempt('processing')};
-  const client={orders:{get:async()=>current,pay:async()=>{mutations++;throw new Error('a status read must not send a payment');}}} as unknown as Client;
+  const client={orders:{get:async()=>current,getPaymentAttempt:async()=>current.active_payment_attempt,pay:async()=>{mutations++;throw new Error('a status read must not send a payment');}}} as unknown as Client;
   try{
     const row=record(store);const engine=new PaymentEngine(client,createAuth('local-fixture'),store);engine.job(row,'pay',{action:'pay',payment_source:{credential_type:'stripe_payment_method',stripe:{payment_method:'pm_original'}}});
     const result=await engine.status(row.checkout_ref);assert.equal(result.unknown,false);assert.equal(engine.next(result),'wait');assert.equal(engine.unresolved(row),undefined);assert.equal(mutations,0);
@@ -190,7 +190,7 @@ test('a known non-resumable active attempt clears the pay journal and stays read
 test('URL action refusal continues the holding attempt with Stripe and a journaled fallback key',async()=>{
   const store=new Store(':memory:');try{
     const row=record(store);let current=order();const sent:{body:PayOrderRequestInput;key?:string}[]=[];
-    const client={orders:{get:async()=>current,pay:async(_id:string,body:PayOrderRequestInput,options:RequestOptions)=>{
+    const client={orders:{get:async()=>current,getPaymentAttempt:async()=>current.active_payment_attempt,pay:async(_id:string,body:PayOrderRequestInput,options:RequestOptions)=>{
       sent.push({body,key:options.idempotencyKey});
       if(sent.length===1){current={...current,active_payment_attempt:{...attempt('requires_action',true),pending_actions:[]}};throw new errors.ConflictError('URL unsupported',{status:409,code:'ACTION_NOT_ALLOWED',outcome:'response',details:[{code:'ACTION_NOT_ALLOWED',message:'URL unsupported',reason:'provider_action_unsupported'}]});}
       current={...current,payment_status:'paid',active_payment_attempt:attempt('succeeded')};
@@ -209,7 +209,7 @@ for(const recover of ['status','pay'] as const)test(`Stripe fallback survives a 
   const store=new Store(':memory:');try{
     const row=record(store);let current=order(),failRead=false;
     const sent:{body:PayOrderRequestInput;key?:string}[]=[];
-    const client={orders:{get:async()=>{if(failRead){failRead=false;throw new Error('read failed after refusal');}return current;},pay:async(_id:string,body:PayOrderRequestInput,options:RequestOptions)=>{
+    const client={orders:{get:async()=>{if(failRead){failRead=false;throw new Error('read failed after refusal');}return current;},getPaymentAttempt:async()=>current.active_payment_attempt,pay:async(_id:string,body:PayOrderRequestInput,options:RequestOptions)=>{
       sent.push({body,key:options.idempotencyKey});
       if(sent.length===1){
         current={...current,active_payment_attempt:{...attempt('requires_action',true),pending_actions:[]}};failRead=true;
@@ -241,7 +241,7 @@ test('a second provider refusal rejects the Stripe fallback instead of retrying 
   const store=new Store(':memory:');try{
     const row=record(store);let calls=0;
     const current={...order(),active_payment_attempt:{...attempt('requires_action',true),pending_actions:[]}};
-    const client={orders:{get:async()=>current,pay:async()=>{
+    const client={orders:{get:async()=>current,getPaymentAttempt:async()=>current.active_payment_attempt,pay:async()=>{
       calls++;throw new errors.ConflictError('Provider action unsupported',{status:409,code:'ACTION_NOT_ALLOWED',outcome:'response',details:[{code:'ACTION_NOT_ALLOWED',message:'Provider action unsupported',reason:'provider_action_unsupported'}]});
     }}} as unknown as Client;
     const engine=new PaymentEngine(client,createAuth('fixture'),store);

@@ -397,7 +397,8 @@ export function serverBlockers(state) {
   if (attemptIsOpen(paymentState) || paymentState === 'recovery') blockers.push('attempt_open');
   const delivery = deliveryState(state);
   if (delivery !== null) {
-    if (!state.delivery_selection) blockers.push('delivery_selection_missing');
+    // A stale selection (for example after a discount changed the order) can't be paid for: the buyer chooses again.
+    if (!state.delivery_selection || delivery === 'stale') blockers.push('delivery_selection_missing');
     else if (state.delivery_selection.input_requirements?.length) blockers.push('delivery_input_required');
   }
   return blockers;
@@ -425,4 +426,16 @@ export function buyerBillingPostalCode(state) {
 /** @param {unknown} value @returns {boolean} */
 export function looksLikeEmail(value) {
   return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+/**
+ * True while a signup code sent for this email can still be confirmed. A code for another email doesn't count, so
+ * Pay asks for one for the email on the page.
+ * @param {CheckoutState} state
+ * @param {string} email
+ * @returns {boolean}
+ */
+export function signupCodeOpenFor(state, email) {
+  const v = state.verification;
+  return v?.status === 'code_sent' && v.purpose === 'save_payment_method' && !!v.email && v.email.trim().toLowerCase() === email.trim().toLowerCase();
 }

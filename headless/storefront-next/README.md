@@ -44,6 +44,10 @@ For production, `npm run build && npm start`. Serve it over HTTPS and see [Befor
 
 Combined mode works as described in [Headless examples](../README.md#run-both-apps-together-combined-mode). Point both apps at the same identity database and cookie name, and set `ACCOUNT_APP_ORIGIN=http://localhost:4200` here.
 
+## Behind a proxy
+
+Rate limits use the address the nearest proxy appends to `X-Forwarded-For`. Behind a CDN, that's the CDN's address, which many buyers share. When a proxy that overwrites a client address header handles every request, set `TRUSTED_CLIENT_IP_HEADER` to that header, such as `cf-connecting-ip` behind Cloudflare. Leave it unset if the app can be reached without that proxy, or callers could choose their own address. Pages are sent with `Cache-Control: no-transform`, so a CDN leaves them as the app rendered them.
+
 ## Tests
 
 | Command | What it runs |
@@ -51,7 +55,7 @@ Combined mode works as described in [Headless examples](../README.md#run-both-ap
 | `npm run check` | Type check and unit tests for the server modules |
 | `STOREFRONT_ACCEPTANCE=1 npm run test:browser` | Browser journeys against a running copy of this app, a sandbox, and Stripe test mode |
 
-The browser journeys are the Hono example's staging acceptance specs, with the same steps and assertions: browsing and the cart, card payments, declines, 3D Secure, an interrupted payment, a lost pay response, a double click on Pay, pickup with a tip, discounts, and subscriptions with and without a trial. Set `STOREFRONT_BUYER_EMAIL` to an inbox you control if you want to read the emails they cause. Playwright needs a browser: `npx playwright install chromium`.
+The browser journeys are the Hono example's staging acceptance specs, with the same steps and assertions: browsing and the cart, card payments, declines, 3D Secure, an interrupted payment, a lost pay response, a double click on Pay, pickup with a tip, discounts, and subscriptions with and without a trial. Set `STOREFRONT_BUYER_EMAIL` to an inbox you control if you want to read the emails they cause. The subscription signups use a new `@example.com` address each run, because signing up with an existing customer's email asks for an emailed code first; a separate spec checks that code step. Flint's [card-testing limits](https://developers.withflintpay.com/docs/guides/risk-controls#card-testing) allow 3 unsuccessful payments per card per hour, so the decline and 3D Secure journeys pass about three runs an hour; after that, pay returns `429` until the hour passes. Playwright needs a browser: `npx playwright install chromium`.
 
 ## Test cards
 
