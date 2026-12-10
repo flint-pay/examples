@@ -232,3 +232,53 @@ test('checkout status read resumes a durable Stripe fallback after the refusal r
   assert.equal(sent[1]!.key,`${sent[0]!.key}-stripe`);
   await f.app.read(row.checkout_ref);assert.equal(sent.length,2);
 }));
+
+// A reward a guest's confirmed checkout credential applied can be paid for only by that credential, so it comes off,
+// with the API key, when the storefront replaces the session. Removing a pending reward only releases its points.
+function withReward(f:ReturnType<typeof fixture>,flag:boolean,status='pending'){
+  const removed:{body:unknown;mode:string;key?:string}[]=[];
+  f.order.discounts=[{order_discount_id:'odis_reward',source:'loyalty_reward',status,loyalty_points:250},{order_discount_id:'odis_code',source:'promotion',status:'pending'}] as unknown as Order['discounts'];
+  (f.client.orders as unknown as {removeDiscounts:unknown}).removeDiscounts=async(_id:string,body:{order_discount_ids:string[]},options:RequestOptions)=>{
+    removed.push({body,mode:options.apiKey?'merchant':'checkout',key:options.idempotencyKey});
+    f.order.discounts=f.order.discounts!.filter(discount=>!body.order_discount_ids.includes(discount.order_discount_id));return f.order;
+  };
+  const details=f.app.details(f.record());details.checkout_reward=flag;details.delivery_quote={delivery_quote_id:'quote_old'} as typeof details.delivery_quote;f.app.saveDetails(f.record(),details);
+  return removed;
+}
+
+test('a cart edit after a confirmed guest applied a reward takes the reward off with the API key and says so',async()=>use(async f=>{
+  const removed=withReward(f,true);
+  await f.app.editCart(f.cart,async()=>f.store.run('INSERT INTO cart_lines VALUES(?,?,?,?,?)','line_added',f.cart.cart_id,'product_added','variant_added',1));
+  const read=await f.app.read('chk_fixture');
+  assert.deepEqual(removed.map(call=>[call.body,call.mode]),[[{order_discount_ids:['odis_reward']},'merchant']]);
+  assert.equal(f.launches.length,1);assert.equal(read.record.checkout_session_id,'cs_fresh');
+  assert.ok(f.app.displayNotices(read.record).includes('reward_released'));
+  assert.equal(f.app.details(read.record).checkout_reward,undefined);
+  assert.deepEqual(f.order.discounts!.map(discount=>discount.order_discount_id),['odis_code'],'the promotion code stays');
+}));
+
+test('a reward the server applied for a signed-in buyer stays when the session is replaced',async()=>use(async f=>{
+  const removed=withReward(f,false);
+  f.store.run('UPDATE checkouts SET needs_replacement=1 WHERE checkout_ref=?','chk_fixture');
+  await f.app.read('chk_fixture');
+  assert.deepEqual(removed,[]);assert.equal(f.launches.length,1);
+}));
+
+test('a reward already paid for is never taken off',async()=>use(async f=>{
+  const removed=withReward(f,true,'redeemed');
+  assert.equal(await f.app.releaseCheckoutRewards(f.record(),f.order),false);
+  assert.deepEqual(removed,[]);assert.equal(f.app.details(f.record()).checkout_reward,undefined);
+}));
+
+test('a release whose outcome is unknown is sent again with its saved key on the next read',async()=>use(async f=>{
+  const removed=withReward(f,true);
+  (f.client.orders as unknown as {removeDiscounts:unknown}).removeDiscounts=async()=>{throw new errors.ServerError('lost',{status:503,code:'SERVICE_UNAVAILABLE',outcome:'unknown',details:[]});};
+  await assert.rejects(()=>f.app.releaseCheckoutRewards(f.record(),f.order));
+  const row=f.store.get<ActionRecord>("SELECT * FROM actions WHERE kind='loyalty_release'")!;
+  assert.equal(row.status,'unknown');
+  const replay=withReward(f,true);
+  await f.app.read('chk_fixture');
+  assert.equal(replay[0]?.key,row.idempotency_key);assert.equal(replay[0]?.mode,'merchant');
+  assert.equal(f.store.get<ActionRecord>('SELECT * FROM actions WHERE action_id=?',row.action_id)?.status,'succeeded');
+  void removed;
+}));

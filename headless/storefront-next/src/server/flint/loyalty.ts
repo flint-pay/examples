@@ -33,7 +33,7 @@ export function appliedReward(order:LoyaltyInput['order']){
 }
 
 /** Builds the program summary the store shows from Flint's program and reward resources. */
-export function summarize(program:Pick<LoyaltyProgram,'name'|'points_name'|'earning_rules'>,rewards:readonly Pick<LoyaltyReward,'loyalty_reward_id'|'name'|'description'|'points_cost'|'status'|'discount'>[]):ProgramSummary{
+export function summarize(program:Pick<LoyaltyProgram,'name'|'points_name'|'earning_rules'|'automatic_enrollment_enabled'>,rewards:readonly Pick<LoyaltyReward,'loyalty_reward_id'|'name'|'description'|'points_cost'|'status'|'discount'>[]):ProgramSummary{
   const rules=program.earning_rules as {type?:string;points?:number;spend_money?:Money;schedule?:unknown;item_rules?:unknown;eligibility_rules?:unknown}[];
   // A rule narrowed to some items, some orders or some dates can't be summed up in one line, so it's left out.
   const spend=rules.filter(rule=>rule.type==='spend'&&!rule.schedule&&!rule.item_rules&&!rule.eligibility_rules);
@@ -41,6 +41,7 @@ export function summarize(program:Pick<LoyaltyProgram,'name'|'points_name'|'earn
   return {name:program.name,points_name:{singular:program.points_name.singular,plural:program.points_name.plural},
     earn:spend.length===1&&spend[0]!.spend_money&&spend[0]!.points?{points:spend[0]!.points,spend_money:{amount:String(spend[0]!.spend_money.amount),currency:spend[0]!.spend_money.currency}}:null,
     enrollment_points:enrollment,
+    automatic_enrollment:program.automatic_enrollment_enabled!==false,
     rewards:rewards.filter(reward=>reward.status==='active').map(reward=>{
       const discount=reward.discount as {application_method?:{type?:string;amount_off_money?:Money|null;percent_off?:number|string|null};discount_class?:string}|undefined;
       return {loyalty_reward_id:reward.loyalty_reward_id,name:reward.name,description:reward.description??null,points_cost:reward.points_cost,discount_label:discountLabel(discount?.application_method,discount?.discount_class)};

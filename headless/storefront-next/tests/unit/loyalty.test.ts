@@ -42,6 +42,8 @@ test('the home line is built from the program, not hard-coded numbers',()=>{
   assert.equal(howItWorks(summary),'Earn 1 bean for every $1, plus 250 beans on your first order. 250 beans gets $5 off.');
   assert.equal(howItWorks({...summary,enrollment_points:0,earn:{points:2,spend_money:usd('500')}}),'Earn 2 beans for every $5. 250 beans gets $5 off.');
   assert.equal(howItWorks({...summary,earn:null,rewards:[]}),null);
+  const explicit=summarize({...program,automatic_enrollment_enabled:false} as never,rewards as never);
+  assert.equal(howItWorks(explicit),'Earn 1 bean for every $1, plus 250 beans for joining. 250 beans gets $5 off.','without automatic enrollment the bonus is not tied to the first order');
   assert.equal(howItWorks(null),null);
   assert.equal(discountLabel({type:'percent_off',percent_off:10}),'10% off');
   assert.equal(discountLabel({type:'percent_off',percent_off:100},'line_item'),null,'a free item reads by its name instead');

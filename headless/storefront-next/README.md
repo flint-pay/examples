@@ -79,7 +79,7 @@ Rate limits use the address the nearest proxy appends to `X-Forwarded-For`. Behi
 | `npm run check` | Type check and unit tests for the server modules |
 | `STOREFRONT_ACCEPTANCE=1 npm run test:browser` | Browser journeys against a running copy of this app, a sandbox, and Stripe test mode |
 
-The loyalty journeys need an active program, such as the one setup creates. SF-30 checks what a guest sees. SF-31 pays a first order as a new buyer, confirms the email with a code on the second, spends 250 beans for $5 off, and pays; it runs only when you set `STOREFRONT_LOYALTY_EMAIL` to an address in an inbox you control with `{run}` where each run's unique part goes, and `STOREFRONT_CODE_COMMAND` to a shell command that prints the code emailed to `$EMAIL` after `$SINCE`.
+The loyalty journeys need an active program, such as the one setup creates. SF-30 checks what a guest sees. SF-31 pays a first order as a new buyer, confirms the email with a code on the second and applies $5 off, checks that a cart edit takes the reward off, then confirms again, applies it again, and pays; it runs only when you set `STOREFRONT_LOYALTY_EMAIL` to an address in an inbox you control with `{run}` where each run's unique part goes, and `STOREFRONT_CODE_COMMAND` to a shell command that prints the code emailed to `$EMAIL` after `$SINCE`.
 
 The other browser journeys are the Hono example's staging acceptance specs, with the same steps and assertions: browsing and the cart, card payments, declines, 3D Secure, an interrupted payment, a lost pay response, a double click on Pay, pickup with a tip, discounts, and subscriptions with and without a trial. Set `STOREFRONT_BUYER_EMAIL` to an inbox you control if you want to read the emails they cause. The subscription signups use a new `@example.com` address each run, because signing up with an existing customer's email asks for an emailed code first; a separate spec checks that code step. Flint's [card-testing limits](https://developers.withflintpay.com/docs/guides/risk-controls#card-testing) allow 3 unsuccessful payments per card per hour, so the decline and 3D Secure journeys pass about three runs an hour; after that, pay returns `429` until the hour passes. Playwright needs a browser: `npx playwright install chromium`.
 
@@ -104,7 +104,7 @@ The [Hono example's limitations](../storefront/README.md#limitations) apply here
 
 - The checkout page needs JavaScript to take a payment, as the Hono example's does. Browsing, adding to the cart, sign-in, and starting checkout work without it.
 - Run one server process. The action journal and payment locks live in local SQLite.
-- A guest's confirmed email belongs to one checkout session. If the app replaces the session after the guest applied a reward, for example when the checkout is refreshed, the new session isn't confirmed, and Flint can refuse the payment until the guest confirms their email again.
+- A guest's confirmed email belongs to one checkout session. When the app replaces the session, for example after a cart edit, a reward the guest applied comes off the order with a notice, because only the confirmed credential can pay with it. The guest confirms their email again, or signs in, to use it.
 
 ## Guides
 

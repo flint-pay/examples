@@ -51,6 +51,8 @@ export type ProgramSummary = {
   /** One spend rule: `points` for each `spend_money`. Null when the program earns some other way. */
   earn: { points: number; spend_money: Money } | null;
   enrollment_points: number;
+  /** Customers join on their first paid order. When false they join on their own, and the bonus is for joining. */
+  automatic_enrollment: boolean;
   /** Active rewards, cheapest first. */
   rewards: ProgramReward[];
 };
@@ -68,12 +70,12 @@ export function discountLabel(method: { type?: string; amount_off_money?: Money 
  * "Earn 1 bean for every $1, plus 250 beans on your first order. 250 beans gets $5 off."
  * Returns null when there is nothing simple to say.
  */
-export function howItWorks(summary: ProgramSummary | null, templates: { earn: string; earnWithBonus: string; reward: string } = { earn: copy.loyalty.earn, earnWithBonus: copy.loyalty.earnWithBonus, reward: copy.loyalty.reward }): string | null {
+export function howItWorks(summary: ProgramSummary | null, templates: { earn: string; earnWithBonus: string; earnWithJoinBonus: string; reward: string } = { earn: copy.loyalty.earn, earnWithBonus: copy.loyalty.earnWithBonus, earnWithJoinBonus: copy.loyalty.earnWithJoinBonus, reward: copy.loyalty.reward }): string | null {
   if (!summary) return null;
   const parts: string[] = [];
   if (summary.earn) {
     const params = { earn: pointsText(summary.earn.points, summary.points_name), spend: shortMoney(summary.earn.spend_money), bonus: pointsText(summary.enrollment_points, summary.points_name) };
-    parts.push(fill(summary.enrollment_points > 0 ? templates.earnWithBonus : templates.earn, params));
+    parts.push(fill(summary.enrollment_points <= 0 ? templates.earn : summary.automatic_enrollment ? templates.earnWithBonus : templates.earnWithJoinBonus, params));
   }
   const first = summary.rewards[0];
   if (first) parts.push(fill(templates.reward, { cost: pointsText(first.points_cost, summary.points_name), reward: first.discount_label ?? first.name }));

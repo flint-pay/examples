@@ -56,7 +56,7 @@ export function owned<T extends {metadata?:Record<string,string>}>(rows:T[],slug
   return matches[0];
 }
 async function collect<T>(rows:AsyncIterable<T>):Promise<T[]>{const result:T[]=[];for await(const row of rows)result.push(row);return result;}
-type Snapshot={locations:Location[];sets:DeliveryLocationSet[];methods:DeliveryMethod[];products:Product[];plans:SubscriptionPlan[];promotions:Promotion[];programs:LoyaltyProgram[];rewards:LoyaltyReward[]};
+type Snapshot={locations:Location[];sets:DeliveryLocationSet[];methods:DeliveryMethod[];products:Product[];plans:SubscriptionPlan[];promotions:Promotion[];programs:LoyaltyProgram[];rewards:LoyaltyReward[];loyalty:boolean};
 async function inventory(client:Client,auth:Auth):Promise<Snapshot>{
   const [locations,sets,methods,products,plans,promotions]=await Promise.all([
     collect(client.locations.listItems({page_size:100},auth.merchant())),collect(client.deliveryLocationSets.listItems({page_size:100},auth.merchant())),
@@ -64,16 +64,17 @@ async function inventory(client:Client,auth:Auth):Promise<Snapshot>{
     collect(client.subscriptionPlans.listItems({page_size:100},auth.merchant())),collect(client.promotions.listItems({page_size:100},auth.merchant()))
   ]);
   // Loyalty is optional: a key without the loyalty scopes still sets up the rest of the store.
+  let loyalty=true;
+  const unavailable=(error:unknown):never[]=>{if(loyaltyScopeMissing(error)){loyalty=false;return [];}throw error;};
   const [programs,rewards]=await Promise.all([
-    collect(client.loyaltyPrograms.listItems({status:['active','inactive'],page_size:100},auth.merchant())).catch(loyaltyUnavailable),
-    collect(client.loyaltyRewards.listItems({status:['active','inactive'],page_size:100},auth.merchant())).catch(loyaltyUnavailable)
+    collect(client.loyaltyPrograms.listItems({status:['active','inactive'],page_size:100},auth.merchant())).catch(unavailable),
+    collect(client.loyaltyRewards.listItems({status:['active','inactive'],page_size:100},auth.merchant())).catch(unavailable)
   ]);
-  return {locations,sets,methods,products,plans,promotions,programs,rewards};
+  return {locations,sets,methods,products,plans,promotions,programs,rewards,loyalty};
 }
-function loyaltyUnavailable(error:unknown):never[]{
-  if(error instanceof SdkError&&[401,403].includes(error.status??0)){console.warn(`Skipping loyalty: the API key can't read loyalty (${error.code}). Add commerce.loyalty.read and commerce.loyalty.write to set up Bean Club.`);return [];}
-  throw error;
-}
+/** A key without the loyalty scopes: setup skips Bean Club and sets up the rest of the store. */
+export function loyaltyScopeMissing(error:unknown):boolean{return error instanceof SdkError&&[401,403].includes(error.status??0);}
+const LOYALTY_SKIPPED='Skipping Bean Club: the API key lacks the loyalty scopes. Add commerce.loyalty.read and commerce.loyalty.write to set it up.';
 type Probe={name:string;idempotency_key:string;resource_id:string|null};
 async function probe<T>(store:Store,name:string,create:(key:string)=>Promise<T>,id:(response:T)=>string,cleanup:(id:string,key:string)=>Promise<unknown>,unavailable:(error:SdkError)=>boolean):Promise<boolean>{
   let job=store.get<Probe>('SELECT * FROM setup_probes WHERE name=?',name);
@@ -107,6 +108,11 @@ export function loyaltyRewardInput(programId:string,item:typeof loyaltyRewardIte
 }
 /** Creates Bean Club and its rewards, then switches it on. A program this setup didn't create is left alone. */
 async function setupLoyalty(client:Client,auth:Auth,existing:Snapshot,apply:boolean,key:(resource:string)=>string):Promise<string>{
+  if(!existing.loyalty){console.warn(LOYALTY_SKIPPED);return 'skipped: key lacks loyalty scopes';}
+  try{return await createLoyalty(client,auth,existing,apply,key);}
+  catch(error){if(!loyaltyScopeMissing(error))throw error;console.warn(LOYALTY_SKIPPED);return 'skipped: key lacks loyalty scopes';}
+}
+async function createLoyalty(client:Client,auth:Auth,existing:Snapshot,apply:boolean,key:(resource:string)=>string):Promise<string>{
   const ours=owned(existing.programs,'bean-club');
   const other=existing.programs.find(program=>program!==ours);
   if(!ours&&other){console.info(`Keep loyalty program ${other.name}: this sandbox already runs one, and it isn't Bean Club. The store shows it as it is.`);return 'another program';}

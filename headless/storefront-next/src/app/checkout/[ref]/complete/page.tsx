@@ -57,9 +57,11 @@ export default async function CompletePage({ params }: Props) {
     );
   }
   const view = deriveCompleteState(state);
-  // The balance is read once Flint has posted the order's points, so it includes them.
+  // The balance is read once Flint has posted the order's points, so it includes them, and only when the order is the
+  // signed-in buyer's own: a shared browser can show someone else's confirmation.
   const earnedKnown = typeof state.loyalty?.earned_points === 'number';
-  const balance = earnedKnown && view === 'paid' ? await rt.loyalty.balance(user, true) : null;
+  const ownOrder = Boolean(user?.flint_customer_id && state.order.customer_id === user.flint_customer_id);
+  const balance = earnedKnown && ownOrder && view === 'paid' ? await rt.loyalty.balance(user, true) : null;
   const order = state.order;
   const paid = order.settlement_amounts?.paid_money ?? null;
   const outstanding = order.settlement_amounts?.outstanding_money ?? null;
@@ -116,7 +118,7 @@ export default async function CompletePage({ params }: Props) {
             {view === 'paid' ? <PaymentLine state={state} /> : null}
             {paid && isPositive(paid) ? <p className="summary-row summary-strong"><span>{copy.complete.paidAmount}</span> <MoneyText value={paid} text={formatMoney(paid)} /></p> : null}
             {paidSignal ? <p className="hint flush" data-testid="sf-paid-signal"><CheckIcon className="inline-icon" /> {copy.complete.paidSignal}</p> : null}
-            {view === 'paid' || view === 'bank_processing' ? <LoyaltyEarned state={state} balance={balance} /> : null}
+            {view === 'paid' || view === 'bank_processing' ? <LoyaltyEarned state={state} balance={balance} poll={view === 'paid'} /> : null}
             {view === 'paid' ? <SaveCardPanel state={state} csrf={session.csrf_token} /> : null}
             {view === 'paid' ? <p className="hint flush" data-testid="sf-receipt-note">{copy.complete.receiptNote}</p> : null}
             {view === 'paid' ? <ReceiptButton checkoutRef={state.checkout_ref} email={email} csrf={session.csrf_token} /> : null}
@@ -167,7 +169,7 @@ function paymentMethodName(source: { type?: string; card?: { brand?: string | nu
 }
 
 /** What the order earned. Until Flint posts the points, the estimate the buyer saw at checkout, worded as one. */
-function LoyaltyEarned({ state, balance }: { state: CheckoutState; balance: { points: number; points_name: PointsName } | null }) {
+function LoyaltyEarned({ state, balance, poll }: { state: CheckoutState; balance: { points: number; points_name: PointsName } | null; poll: boolean }) {
   const loyalty = state.loyalty;
   if (!loyalty) return null;
   const name = loyalty.points_name;
@@ -180,7 +182,7 @@ function LoyaltyEarned({ state, balance }: { state: CheckoutState; balance: { po
         : earned > 0 ? <p><strong>{fill(copy.loyalty.earned, { points: pointsText(earned, name) })}</strong></p>
         : <p>{fill(copy.loyalty.earnedNone, { points: name.plural })}</p>}
       {balance ? <p data-testid="sf-loyalty-new-balance">{fill(copy.loyalty.newBalance, { points: pointsText(balance.points, balance.points_name) })} <a href="/rewards">{copy.loyalty.balanceLink}</a></p> : null}
-      {earned === null ? <EarnedPoller /> : null}
+      {earned === null && poll ? <EarnedPoller /> : null}
     </div>
   );
 }

@@ -57,6 +57,8 @@ export function condition(error:unknown,scope?:ErrorScope):string|undefined{
         if(reason==='configuration_required'&&resource_type==='order')return 'ORDER_TAX_NOT_READY';
         // A subscription signup whose email belongs to an existing customer: the buyer confirms it with a code, then pays again.
         if(reason==='verification_required'&&param==='save_payment_method')return 'CUSTOMER_VERIFICATION_REQUIRED';
+        // A reward on the order was applied by a checkout credential that confirmed an email, and this one hasn't.
+        if(reason==='customer_verification_required')return 'LOYALTY_VERIFICATION_REQUIRED';
       }
       return error.code;
     case 'FORBIDDEN':return reason==='checkout_recovery_restricted'?'CHECKOUT_RECOVERY_RESTRICTED':reason==='checkout_session_payment_required'?'CHECKOUT_SESSION_PAYMENT_REQUIRED':error.code;

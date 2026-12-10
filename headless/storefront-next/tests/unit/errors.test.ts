@@ -47,6 +47,7 @@ const cases:[string,SdkError,string|undefined,string][]=[
   ['a reward whose deal does not match',flintError(409,'PROMOTION_DECLINED',{reason:'not_eligible'}),'loyalty','LOYALTY_REWARD_NOT_ELIGIBLE'],
   ['a reward on a subscription',flintError(409,'ACTION_NOT_ALLOWED',{reason:'not_offered'}),'loyalty','LOYALTY_NOT_OFFERED'],
   ['a paused reward',flintError(409,'ACTION_NOT_ALLOWED',{reason:'unsupported_state'}),'loyalty','LOYALTY_REWARD_UNAVAILABLE'],
+  ['pay refused for a reward another credential confirmed',flintError(409,'ACTION_NOT_ALLOWED',{reason:'customer_verification_required'}),'payment','LOYALTY_VERIFICATION_REQUIRED'],
   ['the same not_offered outside loyalty',flintError(409,'ACTION_NOT_ALLOWED',{reason:'not_offered'}),undefined,'ACTION_NOT_ALLOWED'],
   ['a declined promotion code outside loyalty',flintError(409,'PROMOTION_DECLINED'),undefined,'PROMOTION_DECLINED'],
   ['a sandbox past its daily email recipients',flintError(409,'LIMIT_REACHED',{reason:'sandbox_email_recipients',limit:10}),'verification','SANDBOX_EMAIL_LIMIT_REACHED'],
@@ -82,7 +83,7 @@ test('too few points reaches the buyer with the balance and the cost',async()=>{
 
 test('every loyalty and email-limit condition has buyer copy',async()=>{
   const {hasMessage}=await import('../../src/shared/copy.ts');
-  for(const code of ['LOYALTY_POINTS_INSUFFICIENT','LOYALTY_VERIFICATION_REQUIRED','LOYALTY_CUSTOMER_MISMATCH','LOYALTY_REWARD_ALREADY_APPLIED','LOYALTY_ONE_REWARD_PER_ORDER','LOYALTY_REWARD_NOT_ELIGIBLE','LOYALTY_NOT_OFFERED','LOYALTY_NOT_ENROLLED','LOYALTY_REWARD_UNAVAILABLE','LOYALTY_SIGN_IN_REQUIRED','LOYALTY_CONFIRM_UNAVAILABLE','SANDBOX_EMAIL_LIMIT_REACHED'])assert.equal(hasMessage(code.toLowerCase()),true,code);
+  for(const code of ['LOYALTY_REWARD_RELEASED','REWARD_RELEASED','LOYALTY_POINTS_INSUFFICIENT','LOYALTY_VERIFICATION_REQUIRED','LOYALTY_CUSTOMER_MISMATCH','LOYALTY_REWARD_ALREADY_APPLIED','LOYALTY_ONE_REWARD_PER_ORDER','LOYALTY_REWARD_NOT_ELIGIBLE','LOYALTY_NOT_OFFERED','LOYALTY_NOT_ENROLLED','LOYALTY_REWARD_UNAVAILABLE','LOYALTY_SIGN_IN_REQUIRED','LOYALTY_CONFIRM_UNAVAILABLE','SANDBOX_EMAIL_LIMIT_REACHED'])assert.equal(hasMessage(code.toLowerCase()),true,code);
 });
 
 test('only the work still in progress is an unknown outcome',()=>{

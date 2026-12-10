@@ -18,7 +18,8 @@ export function LoyaltySection() {
   if (!loyalty || loyalty.buyer === 'not_offered') return null;
   const spender = loyalty.buyer === 'signed_in' || loyalty.buyer === 'confirmed';
   const codeOpen = snap.state.verification?.purpose === 'identify_customer' && snap.state.verification.status === 'code_sent';
-  if (!spender && !loyalty.can_confirm && !codeOpen) return null;
+  // A reward on the order always shows here: the discount list leaves it out.
+  if (!spender && !loyalty.can_confirm && !codeOpen && !loyalty.applied) return null;
   // Flint's preview couldn't be read, for example with a key that lacks loyalty scopes: there is nothing to offer.
   if (spender && !loyalty.rewards && !loyalty.applied) return null;
   const title = fill(copy.loyalty.sectionHeading, { points: loyalty.points_name.plural });
@@ -26,7 +27,12 @@ export function LoyaltySection() {
     <section className="step" aria-labelledby="loyalty-title" data-section="loyalty" data-testid="sf-loyalty" data-buyer={loyalty.buyer}>
       <StepHeading id="loyalty-title" title={title} />
       <div className="stack">
-        {spender ? <Rewards loyalty={loyalty} /> : codeOpen ? <CodeForm loyalty={loyalty} /> : <GuestPrompt loyalty={loyalty} />}
+        {spender ? <Rewards loyalty={loyalty} /> : (
+          <>
+            {loyalty.applied ? <AppliedReward loyalty={loyalty} removable={false} /> : null}
+            {codeOpen ? <CodeForm loyalty={loyalty} /> : loyalty.can_confirm ? <GuestPrompt loyalty={loyalty} /> : loyalty.applied ? <p className="muted flush">{copy.loyalty.appliedLocked}</p> : null}
+          </>
+        )}
         <p className="field-error" role="alert" data-job-error="loyalty" data-testid="sf-loyalty-error" hidden={!snap.jobErrors.loyalty}>{snap.jobErrors.loyalty}</p>
       </div>
     </section>
@@ -82,16 +88,7 @@ function Rewards({ loyalty }: { loyalty: CheckoutLoyalty }) {
   return (
     <>
       {typeof loyalty.available_points === 'number' ? <p className="flush" data-testid="sf-loyalty-balance">{fill(copy.loyalty.balance, { points: pointsText(loyalty.available_points, name) })}</p> : null}
-      {applied ? (
-        <ul className="applied-list" role="list">
-          <li data-testid="sf-loyalty-applied">
-            <span className="applied-name">{applied.points ? fill(copy.loyalty.applied, { name: applied.name, points: pointsText(applied.points, name) }) : fill(copy.loyalty.appliedNoPoints, { name: applied.name })}</span>
-            <span className="applied-amount"><MoneyText value={applied.applied_money} text={`-${formatMoney(applied.applied_money)}`} /></span>
-            <button className="button button-quiet button-small" type="button" disabled={snap.locked || queued} aria-label={fill(copy.loyalty.removeLabel, { name: applied.name })}
-              onClick={() => void controller.job('loyalty-remove', { order_discount_id: applied.order_discount_id })} data-testid="sf-loyalty-remove">{copy.loyalty.remove}</button>
-          </li>
-        </ul>
-      ) : null}
+      {applied ? <AppliedReward loyalty={loyalty} removable /> : null}
       {!applied && rewards.length ? (
         <ul className="reward-list" role="list" data-testid="sf-loyalty-rewards">
           {rewards.map((reward) => <RewardRow key={reward.loyalty_reward_id} reward={reward} loyalty={loyalty} disabled={snap.locked || queued} onUse={() => void controller.job('loyalty-apply', { loyalty_reward_id: reward.loyalty_reward_id })} />)}
@@ -99,6 +96,26 @@ function Rewards({ loyalty }: { loyalty: CheckoutLoyalty }) {
       ) : null}
       {!applied && loyalty.rewards && !rewards.length ? <p className="muted flush">{copy.loyalty.noRewards}</p> : null}
     </>
+  );
+}
+
+/** The reward on the order. Remove shows only to a buyer whose credential can take it off. */
+function AppliedReward({ loyalty, removable }: { loyalty: CheckoutLoyalty; removable: boolean }) {
+  const { controller, snap } = useCheckout();
+  const applied = loyalty.applied!;
+  const name = loyalty.points_name;
+  const queued = controller.isQueued('loyalty-apply') || controller.isQueued('loyalty-remove');
+  return (
+    <ul className="applied-list" role="list">
+      <li data-testid="sf-loyalty-applied">
+        <span className="applied-name">{applied.points ? fill(copy.loyalty.applied, { name: applied.name, points: pointsText(applied.points, name) }) : fill(copy.loyalty.appliedNoPoints, { name: applied.name })}</span>
+        <span className="applied-amount"><MoneyText value={applied.applied_money} text={`-${formatMoney(applied.applied_money)}`} /></span>
+        {removable ? (
+          <button className="button button-quiet button-small" type="button" disabled={snap.locked || queued} aria-label={fill(copy.loyalty.removeLabel, { name: applied.name })}
+            onClick={() => void controller.job('loyalty-remove', { order_discount_id: applied.order_discount_id })} data-testid="sf-loyalty-remove">{copy.loyalty.remove}</button>
+        ) : null}
+      </li>
+    </ul>
   );
 }
 

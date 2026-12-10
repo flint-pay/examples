@@ -221,7 +221,9 @@ export class CheckoutController {
     void this.uiJobs.run(async () => {
       // This waited behind other jobs. If the buyer changed the email or started paying, it is dropped,
       // and a later save of the same email may start it again.
-      if (this.snap.contact.email.trim().toLowerCase() !== key || this.snap.locked || this.busy) {
+      // A newer code request replaces an open one in Flint, even when it sends nothing, so a code the buyer asked for,
+      // such as the one that lets them spend points, is never followed by an automatic request.
+      if (this.snap.contact.email.trim().toLowerCase() !== key || this.snap.locked || this.busy || this.state.verification?.status === 'code_sent') {
         if (this.verifiedEmail === key) this.verifiedEmail = '';
         return;
       }
@@ -250,6 +252,8 @@ export class CheckoutController {
       this.focus('contact-email');
       return;
     }
+    // The buyer's own request stands in for the automatic one for this email, which would replace the code.
+    this.verifiedEmail = email.toLowerCase();
     await this.uiJobs.run(async () => {
       const result = await this.request('POST', '/verification', { purpose: 'identify_customer', channel: 'email', email });
       if (result.ok) {
@@ -969,6 +973,9 @@ export class CheckoutController {
       return true;
     }
     switch (code) {
+      case 'LOYALTY_REWARD_RELEASED':
+        // Nothing was charged. The reward came off, so the buyer checks the new total and pays again.
+        return this.totalChanged(false, 'loyalty_reward_released');
       case 'ORDER_CHANGED_REFRESH_REQUIRED':
       case 'EXPECTED_AMOUNT_REQUIRED':
         return this.totalChanged(error?.message_key === 'gift_card_changed' || error?.message_key === 'gift_card_allocation_changed', error?.message_key === 'tax_updated' ? 'tax_updated' : undefined);

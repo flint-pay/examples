@@ -127,8 +127,13 @@ export const postLoyaltyApply=job(async ctx=>{
   await checkouts.mutate(ref(ctx),'loyalty_apply',{loyalty_reward_id:rewardId},async(record,key)=>{
     const buyer=await loyaltyBuyerFor(ctx,record);
     await client.orders.applyDiscount(record.order_id!,{loyalty_reward:{loyalty_reward_id:rewardId}},loyalty.authFor(buyer,record,key));
-    // Like a discount code, a reward reprices the order, and Flint asks for delivery to be chosen again.
-    if(checkouts.details(record).delivery_selection)checkouts.notice(record,'reward_delivery_released');
+    // Like a discount code, a reward reprices the order, so delivery is quoted and chosen again.
+    const details=checkouts.details(record);
+    if(details.delivery_selection)checkouts.notice(record,'reward_delivery_released');
+    delete details.delivery_selection;delete details.delivery_quote;
+    // Only the confirmed checkout credential can pay with a reward it applied. If that credential is replaced, the reward comes off.
+    if(buyer==='confirmed')details.checkout_reward=true;
+    checkouts.saveDetails(record,details);
   });
 });
 
@@ -141,7 +146,10 @@ export const postLoyaltyRemove=job(async ctx=>{
     if(!order.discounts?.some(discount=>discount.order_discount_id===discountId&&discount.source==='loyalty_reward'))throw new LocalError('NOT_FOUND',404);
     const buyer=await loyaltyBuyerFor(ctx,record);
     await client.orders.removeDiscounts(record.order_id!,{order_discount_ids:[discountId]},loyalty.authFor(buyer,record,key));
-    if(checkouts.details(record).delivery_selection)checkouts.notice(record,'reward_delivery_released');
+    const details=checkouts.details(record);
+    if(details.delivery_selection)checkouts.notice(record,'reward_delivery_released');
+    delete details.delivery_selection;delete details.delivery_quote;delete details.checkout_reward;
+    checkouts.saveDetails(record,details);
   });
 });
 
@@ -336,6 +344,13 @@ export const postPay=route(async ctx=>{
   let result:PaymentResult;
   try{result=await payments.start(id,input);}
   catch(error){
+    // A reward on the order belongs to a confirmed checkout credential this one isn't. Nothing was charged: the reward
+    // comes off with the API key, and the buyer checks the new total and pays again.
+    if(condition(error,'payment')==='LOYALTY_VERIFICATION_REQUIRED'){
+      if(!await checkouts.releaseAfterPayRefusal(id))throw error;
+      const current=await state(ctx);
+      return json({state:current.state,next:payments.next(current.read.result),error:{kind:'conflict',code:'LOYALTY_REWARD_RELEASED',message_key:'loyalty_reward_released'}},409);
+    }
     if(condition(error,'payment')!=='ORDER_TAX_NOT_READY')throw error;
     // The refresh runs after the engine releases the order lock; the buyer sees the specific message if it fails.
     try{await refreshTax();}catch{throw error;}
