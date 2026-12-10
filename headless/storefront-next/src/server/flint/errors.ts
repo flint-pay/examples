@@ -66,6 +66,8 @@ export function condition(error:unknown,scope?:ErrorScope):string|undefined{
       if(param==='payment_intents'&&detail==='REQUIRED')return 'PAYMENT_LEG_SELECTION_REQUIRED';
       if(scope==='verification'&&param==='code'&&detail==='INVALID_VALUE')return 'CUSTOMER_VERIFICATION_CODE_INVALID';
       if(param==='timezone')return 'INVALID_TIMEZONE';
+      // Flint saves a card with a number only for a US or Canadian mobile phone.
+      if(param==='save_payment_method_phone')return 'SAVE_PHONE_INVALID';
       return error.code;
     case 'ALREADY_EXISTS':return param==='email'?'CUSTOMER_EMAIL_ALREADY_USED':error.code;
     case 'LIMIT_REACHED':

@@ -18,6 +18,21 @@ export const TEST_BUYER = { name: 'Test Buyer', get email() { return process.env
 export function newSubscriberEmail() {
   return `test.subscriber+${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@example.com`;
 }
+/** A new buyer's address, for a journey that starts with no customer. It counts toward the same daily limit. */
+export function newBuyerEmail() {
+  return `test.buyer+${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@example.com`;
+}
+
+/**
+ * A new US mobile number for saving a card. Flint limits the codes it texts to one number, so each run uses its own.
+ * A sandbox texts nobody: any six-digit code confirms except 000000, which is refused as wrong, and 999999, which
+ * fails as the text service being down.
+ */
+export function newMobile() {
+  return `415${2 + Math.floor(Math.random() * 8)}${String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0')}`;
+}
+export const SANDBOX_TEXT_CODE = '123456';
+
 /**
  * A fresh address in an inbox you control, for journeys that confirm an emailed code. Set STOREFRONT_LOYALTY_EMAIL to
  * an address with `{run}` where each run's unique part goes, such as `you+beans-{run}@example.net`, and

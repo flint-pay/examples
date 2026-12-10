@@ -43,6 +43,40 @@ export function EarnedPoller() {
   return null;
 }
 
+/**
+ * Holds the place of the save-card step until Flint has recorded the card, a few seconds after payment. The
+ * confirmation re-renders every 2 seconds for up to 30 seconds; the step appears once the session reports the card.
+ */
+export function SaveCardWaiting({ href }: { href: string }) {
+  const router = useRouter();
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      if (Date.now() - started >= 30_000) {
+        window.clearInterval(timer);
+        setStalled(true);
+        return;
+      }
+      router.refresh();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [router]);
+  return (
+    <section className="panel" aria-labelledby="save-card-title" data-status={stalled ? 'stalled' : 'saving'} data-testid="sf-save-confirm">
+      <h3 id="save-card-title">{copy.complete.saveCardHeading}</h3>
+      {stalled ? (
+        <>
+          <p role="status" className="flush">{copy.complete.saveCardWaitingStalled}</p>
+          <div className="actions"><a className="button" href={href} data-testid="sf-save-confirm-check">{copy.complete.checkAgain}</a></div>
+        </>
+      ) : (
+        <div className="progress-line"><span className="spinner" aria-hidden="true" /><span role="status">{copy.complete.saveCardWaiting}</span></div>
+      )}
+    </section>
+  );
+}
+
 export function ReceiptButton({ checkoutRef, email, csrf }: { checkoutRef: string; email: string; csrf: string }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ text: string; state: 'sent' | 'error' } | null>(null);

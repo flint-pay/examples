@@ -316,7 +316,7 @@ export const getSavedMethods=route(async ctx=>{
 
 export const postPay=route(async ctx=>{
   const {client,auth,checkouts,payments}=ctx.rt;
-  own(ctx);await rate(ctx,'pay',10,60_000);await checkouts.read(ref(ctx),ctx.user);const raw=await ctx.body();
+  own(ctx);await rate(ctx,'pay',10,60_000);const before=await checkouts.read(ref(ctx),ctx.user);const raw=await ctx.body();
   const credential=raw.credential?asRecord(raw.credential):undefined;
   if(credential&&!['confirmation_token','payment_method_token','saved_payment_method'].includes(String(credential.kind)))throw new LocalError('PAYMENT_SOURCE_REQUIRED');
   if(!['processor','settlement','setup','unavailable'].includes(String(raw.approved_collection_kind)))throw new LocalError('INVALID_PAYMENT_APPROVAL');
@@ -328,6 +328,7 @@ export const postPay=route(async ctx=>{
     ...(contact?{buyer_contact:{email:email(contact.email),...(contact.phone?{phone:phone(contact.phone)!}:{})}}:{}),
     save_payment_method:raw.save_payment_method===true,save_payment_method_phone:raw.save_payment_method_phone?phone(raw.save_payment_method_phone)??undefined:undefined};
   const id=ref(ctx);
+  checkouts.rememberCardSave(before,input);
   // Flint refuses tax older than its freshness window before it creates an attempt, so nothing was charged.
   // Tax is worked out again at the order's saved location, and the buyer approves the result with a new press.
   const refreshTax=()=>checkouts.mutate(id,'tax_refresh',{},(record,key)=>client.orders.update(record.order_id!,{tax:{enabled:true}},auth.checkout(record,key)));

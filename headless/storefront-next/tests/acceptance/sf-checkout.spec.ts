@@ -1,4 +1,4 @@
-// STAGING ACCEPTANCE: single-app checkout journeys SF-03, SF-04, SF-06 to SF-10, SF-25.
+// STAGING ACCEPTANCE: single-app checkout journeys SF-03, SF-04, SF-06 to SF-10, SF-25, SF-32.
 //
 // These run against the real app, a sandbox, and Stripe test mode. Assertions that need
 // Flint's own records (attempt lists, requested_tip_money, settled payments) belong to
@@ -6,8 +6,8 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  addToCart, CARDS, completeChallenge, ensureTestMode, waitForChallenge, enterCard, fillBillingAddressIfRequired, fillContact, payNow, pickUpAtRoastery,
-  requireAcceptance, shipToAddress, shipToTexas, startCheckout, watchConsole, watchFlintHosts,
+  addToCart, CARDS, completeChallenge, ensureTestMode, waitForChallenge, enterCard, fillBillingAddressIfRequired, fillContact, newBuyerEmail, newMobile, payNow, pickUpAtRoastery,
+  requireAcceptance, SANDBOX_TEXT_CODE, shipToAddress, shipToTexas, startCheckout, watchConsole, watchFlintHosts,
 } from './support/staging.ts';
 
 requireAcceptance();
@@ -168,4 +168,48 @@ test('no console errors through a card checkout', async ({ page }) => {
   await payNow(page);
   await expect(page.getByTestId('sf-complete-status')).toHaveAttribute('data-status', 'paid', { timeout: 60_000 });
   expect(errors).toEqual([]);
+});
+
+test('SF-32 a new buyer saves their card with a mobile number, confirms it on the receipt, and pays with it next time', async ({ page }) => {
+  test.setTimeout(300_000);
+  const flint = watchFlintHosts(page);
+  const email = newBuyerEmail();
+  const mobile = newMobile();
+  await addToCart(page, 'brewing-class');
+  await startCheckout(page);
+  await fillContact(page, email);
+  await fillBillingAddressIfRequired(page);
+  await page.getByTestId('sf-save-card').check();
+  await page.getByTestId('sf-save-phone').fill(mobile);
+  await enterCard(page, CARDS.success);
+  await payNow(page);
+  await expect(page.getByTestId('sf-complete-status')).toHaveAttribute('data-status', 'paid', { timeout: 60_000 });
+  // Flint records the card seconds after the payment. Until then the receipt holds the step's place, then texts the
+  // code on its own once the card waits for it.
+  const step = page.getByTestId('sf-save-confirm');
+  await expect(step).toBeVisible();
+  await expect(step).toHaveAttribute('data-status', 'code_sent', { timeout: 45_000 });
+  await expect(page.locator('#save-card-prompt')).toContainText(mobile.slice(-2));
+  await page.getByTestId('sf-save-confirm-code').fill(SANDBOX_TEXT_CODE);
+  await page.getByTestId('sf-save-confirm-confirm').click();
+  await expect(step).toHaveAttribute('data-status', 'saved', { timeout: 30_000 });
+  await expect(page.getByTestId('sf-save-confirm-saved')).toHaveText('Card saved. Next time, confirm with a code texted to your phone.');
+
+  // The next checkout texts a code as the buyer leaves the email field, and the code brings back the saved card.
+  await addToCart(page, 'brewing-class');
+  await startCheckout(page);
+  await fillContact(page, email);
+  const returning = page.getByTestId('sf-returning');
+  await expect(returning).toBeVisible({ timeout: 30_000 });
+  await expect(returning).toContainText(mobile.slice(-2));
+  await page.getByTestId('sf-returning-code').fill(SANDBOX_TEXT_CODE);
+  await page.getByTestId('sf-returning-confirm').click();
+  const saved = page.getByTestId('sf-saved-method-0');
+  await expect(saved).toBeVisible({ timeout: 30_000 });
+  await saved.check();
+  await fillBillingAddressIfRequired(page);
+  await payNow(page);
+  await expect(page.getByTestId('sf-complete-status')).toHaveAttribute('data-status', 'paid', { timeout: 60_000 });
+  await expect(page.getByTestId('sf-complete-payment-method')).toContainText('Visa card');
+  flint.assertClean();
 });

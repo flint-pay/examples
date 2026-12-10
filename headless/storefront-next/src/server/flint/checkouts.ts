@@ -28,7 +28,12 @@ export type Details={name?:string;contact?:{email?:string|null;phone?:string|nul
   /** The last points estimate the buyer saw, for the confirmation page: a paid order has no estimate. */
   loyalty_estimate?:number;
   /** A reward is on the order that the confirmed checkout credential applied. Only that credential can pay with it. */
-  checkout_reward?:boolean};
+  checkout_reward?:boolean;
+  /**
+   * The last payment asked Flint to keep the card until the buyer confirms it after paying: it gave a mobile number,
+   * or the checkout needed an emailed code to save. The confirmation waits for the card until Flint has recorded it.
+   */
+  awaiting_card_save?:boolean};
 /**
  * Saves the buyer's contact in the app's copy. A code step belongs to the email it was sent for, so a new email drops
  * it: the buyer is asked again for the new one, or pays without a code when it needs none.
@@ -63,6 +68,17 @@ export class Checkouts {
     return row;
   }
   details(record:CheckoutRecord):Details{return JSON.parse(record.details) as Details;}
+  /**
+   * Notes whether a payment saves a card that waits for the buyer to confirm it after paying, so the confirmation
+   * knows to wait for it: Flint records the card seconds after the payment succeeds, outside the payment itself.
+   */
+  rememberCardSave(before:ReadCheckout,input:{save_payment_method?:boolean;save_payment_method_phone?:string}){
+    const record=this.record(before.record.checkout_ref),details=this.details(record);
+    const pending=input.save_payment_method===true&&(Boolean(input.save_payment_method_phone)||before.session.save_payment_method_requires_verification===true);
+    if(pending===Boolean(details.awaiting_card_save))return;
+    if(pending)details.awaiting_card_save=true;else delete details.awaiting_card_save;
+    this.saveDetails(record,details);
+  }
   saveDetails(record:CheckoutRecord,details:Details){this.store.run('UPDATE checkouts SET details=?,updated_at=? WHERE checkout_ref=?',JSON.stringify(details),Date.now(),record.checkout_ref);record.details=JSON.stringify(details);}
   notice(record:CheckoutRecord,key:string){
     this.store.transaction(()=>{const keys=JSON.parse(this.record(record.checkout_ref).flash) as string[];if(!keys.includes(key))keys.push(key);record.flash=JSON.stringify(keys);this.store.run('UPDATE checkouts SET flash=? WHERE checkout_ref=?',record.flash,record.checkout_ref);});
