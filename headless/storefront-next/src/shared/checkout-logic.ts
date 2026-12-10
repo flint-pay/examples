@@ -343,3 +343,12 @@ export function declineKey(code: string | null | undefined): string {
   const key = (code ?? '').toLowerCase();
   return DECLINE_KEYS.has(key) ? key : 'decline_default';
 }
+
+/**
+ * True while a signup code sent for this email can still be confirmed. A code for another email doesn't count, so
+ * Pay asks for one for the email on the page.
+ */
+export function signupCodeOpenFor(state: CheckoutState, email: string): boolean {
+  const v = state.verification;
+  return v?.status === 'code_sent' && v.purpose === 'save_payment_method' && !!v.email && v.email.trim().toLowerCase() === email.trim().toLowerCase();
+}

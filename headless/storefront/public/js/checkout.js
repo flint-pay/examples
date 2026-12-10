@@ -1224,9 +1224,9 @@ function signupNeedsIdentity() {
 /** Emails the signup code that payment asked for and shows the code step. */
 async function requestSignupCode() {
   const email = value('contact-email').trim();
-  // A code sent for this email as the buyer left the field still works, so it is not sent again.
-  const v = app.state.verification;
-  const open = v?.status === 'code_sent' && v.purpose === 'save_payment_method' && app.verifiedEmail === email.toLowerCase();
+  // A code sent for this email as the buyer left the field still works, so it is not sent again. The stored code's
+  // own email decides, not the last email an automatic request was tried for, which may have failed.
+  const open = logic.signupCodeOpenFor(app.state, email);
   app.verifiedEmail = email.toLowerCase();
   if (!open) {
     const sent = await request('POST', '/verification', { purpose: 'save_payment_method', channel: 'email', email });

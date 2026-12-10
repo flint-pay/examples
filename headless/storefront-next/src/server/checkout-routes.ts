@@ -4,6 +4,7 @@ import {SdkError,errors} from '@flintpay/node';
 import type {CreateCheckoutSessionCustomerVerificationRequestInput,CreateCustomerAddressRequestInput,DeliveryAddressRequestInput,OrderTaxLocationFullAddressRequestInput,UpdateCustomerAddressRequestInput} from '@flintpay/node';
 import {LocalError,condition,facts} from './flint/errors.ts';
 import type {Quote,Details} from './flint/checkouts.ts';
+import {applyContact} from './flint/checkouts.ts';
 import {validProof} from './flint/gift-challenge.ts';
 import {buyerSafe} from './flint/projection.ts';
 import type {ActionRecord} from './store/db.ts';
@@ -38,7 +39,7 @@ export const postContact=job(async ctx=>{
   const name=input.name===undefined?undefined:text(input.name,200);
   await checkouts.mutate(ref(ctx),'contact',{buyer_contact:contact,...(name===undefined?{}:{name})},async(record,key)=>{
     if(Object.keys(contact).length)await client.checkoutSessions.update(record.checkout_session_id!,{buyer_contact:contact},auth.checkout(record,key));
-    const details=checkouts.details(record);details.contact={...details.contact,...contact};if(name!==undefined)details.name=name;checkouts.saveDetails(record,details);
+    const details=checkouts.details(record);applyContact(details,contact,name);checkouts.saveDetails(record,details);
   });
 });
 
@@ -64,7 +65,7 @@ export const postVerification=job(async ctx=>{
   try{
     await checkouts.mutate(ref(ctx),'checkout_verification',{purpose,channel,email:address},async(record,key)=>{
       const verified=await client.checkoutSessions.createCustomerVerification(record.checkout_session_id!,{purpose,channel,...(address?{email:address}:{})} as CreateCheckoutSessionCustomerVerificationRequestInput,auth.checkout(record,key));
-      const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits};checkouts.saveDetails(record,details);
+      const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits,...(address?{requested_email:address}:{})};checkouts.saveDetails(record,details);
     });
   }catch(error){throw verificationRefusal(error,{confirming,channel});}
 });

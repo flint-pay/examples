@@ -19,7 +19,7 @@ import {createClient} from './flint/client.ts';
 import {LocalError,appError,condition,errorStatus,facts,scopeOfPath,unknownOutcome} from './flint/errors.ts';
 import type {Preflight} from './flint/preflight.ts';
 import {Catalog} from './flint/catalog.ts';
-import {Checkouts} from './flint/checkouts.ts';
+import {Checkouts,applyContact} from './flint/checkouts.ts';
 import type {Quote,ReadCheckout,Details} from './flint/checkouts.ts';
 import {IdentityBinding} from './flint/identity-binding.ts';
 import {IdentityStore,normalizeEmail,verifyPassword,equalSecret,digest} from './identity/index.ts';
@@ -186,7 +186,7 @@ export function createApp(options:AppOptions){
   app.post('/checkout/:ref/contact',async c=>job(c,async()=>{
     const input=await body(c);const contact:{email?:string|null;phone?:string|null}={};if(input.email!==undefined)contact.email=input.email===null||input.email===''?null:email(input.email);if(input.phone!==undefined)contact.phone=input.phone===null?null:phone(input.phone);
     const name=input.name===undefined?undefined:text(input.name,200);
-    await checkouts.mutate(c.req.param('ref'),'contact',{buyer_contact:contact,...(name===undefined?{}:{name})},async(record,key)=>{if(Object.keys(contact).length)await client.checkoutSessions.update(record.checkout_session_id!,{buyer_contact:contact},auth.checkout(record,key));const details=checkouts.details(record);details.contact={...details.contact,...contact};if(name!==undefined)details.name=name;checkouts.saveDetails(record,details);});
+    await checkouts.mutate(c.req.param('ref'),'contact',{buyer_contact:contact,...(name===undefined?{}:{name})},async(record,key)=>{if(Object.keys(contact).length)await client.checkoutSessions.update(record.checkout_session_id!,{buyer_contact:contact},auth.checkout(record,key));const details=checkouts.details(record);applyContact(details,contact,name);checkouts.saveDetails(record,details);});
   }));
   app.post('/checkout/:ref/timezone',async c=>job(c,async()=>{const timezone=text((await body(c)).timezone,100);try{await checkouts.mutate(c.req.param('ref'),'timezone',{timezone},(record,key)=>client.checkoutSessions.update(record.checkout_session_id!,{timezone},auth.checkout(record,key)));}catch(error){if(condition(error)!=='INVALID_TIMEZONE')throw error;}}));
   app.post('/checkout/:ref/verification',async c=>job(c,async()=>{
@@ -204,7 +204,7 @@ export function createApp(options:AppOptions){
     try{
       await checkouts.mutate(c.req.param('ref'),'checkout_verification',{purpose,channel,email:address},async(record,key)=>{
         const verified=await client.checkoutSessions.createCustomerVerification(record.checkout_session_id!,{purpose,channel,...(address?{email:address}:{})} as CreateCheckoutSessionCustomerVerificationRequestInput,auth.checkout(record,key));
-        const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits};checkouts.saveDetails(record,details);
+        const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits,...(address?{requested_email:address}:{})};checkouts.saveDetails(record,details);
       });
     }catch(error){throw verificationRefusal(error,{confirming,channel});}
   }));

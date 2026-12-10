@@ -383,6 +383,8 @@ export type CheckoutVerification = {
   purpose?: string;
   delivery_channel?: string;
   masked_email?: string;
+  /** The email the app asked a code for. Absent for codes sent after payment. */
+  email?: string;
   phone_last_digits?: string;
 };
 

@@ -991,8 +991,9 @@ export class CheckoutController {
   /** Emails the signup code that payment asked for and shows the code step. */
   private async requestSignupCode() {
     const email = this.snap.contact.email.trim();
-    // A code sent for this email as the buyer left the field still works, so it is not sent again.
-    const open = this.state.verification?.status === 'code_sent' && this.state.verification.purpose === 'save_payment_method' && this.verifiedEmail === email.toLowerCase();
+    // A code sent for this email as the buyer left the field still works, so it is not sent again. The stored code's
+    // own email decides, not the last email an automatic request was tried for, which may have failed.
+    const open = logic.signupCodeOpenFor(this.state, email);
     this.verifiedEmail = email.toLowerCase();
     if (!open) {
       const sent = await this.request('POST', '/verification', { purpose: 'save_payment_method', channel: 'email', email });

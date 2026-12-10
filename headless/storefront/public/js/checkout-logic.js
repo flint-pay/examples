@@ -427,3 +427,15 @@ export function buyerBillingPostalCode(state) {
 export function looksLikeEmail(value) {
   return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
+
+/**
+ * True while a signup code sent for this email can still be confirmed. A code for another email doesn't count, so
+ * Pay asks for one for the email on the page.
+ * @param {CheckoutState} state
+ * @param {string} email
+ * @returns {boolean}
+ */
+export function signupCodeOpenFor(state, email) {
+  const v = state.verification;
+  return v?.status === 'code_sent' && v.purpose === 'save_payment_method' && !!v.email && v.email.trim().toLowerCase() === email.trim().toLowerCase();
+}
