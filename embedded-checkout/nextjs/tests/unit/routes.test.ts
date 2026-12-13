@@ -8,7 +8,7 @@ before(() => {
   process.env.FLINT_API_KEY = "flint_test_PLACEHOLDER";
   process.env.FLINT_VARIANT_ID = "var_example";
   process.env.FLINT_WEBHOOK_ENDPOINT_ID = "whep_example";
-  process.env.APP_ORIGIN = APP_ORIGIN;
+  process.env.APP_ORIGIN = `${APP_ORIGIN}, https://preview.example`;
   // A stand-in for Flint's API: the order, the embedded session, and its mount token.
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -50,6 +50,23 @@ test("opens an embedded checkout for the configured variant", async () => {
   const session = calls.find((call) => call.path === "/v1/checkout-sessions");
   assert.equal(session?.body["surface"], "embedded");
   assert.equal(session?.body["page_origin"], APP_ORIGIN);
+});
+
+test("accepts each origin in a comma-separated APP_ORIGIN", async () => {
+  const { POST } = await import("../../app/api/checkout/route.ts");
+  const response = await POST(open("https://preview.example"));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://preview.example");
+});
+
+test("refuses to run with a key that isn't a sandbox key", async () => {
+  const { POST } = await import("../../app/api/checkout/route.ts");
+  process.env.FLINT_API_KEY = "flint_live_PLACEHOLDER";
+  try {
+    await assert.rejects(() => POST(open(APP_ORIGIN)), /sandbox key/);
+  } finally {
+    process.env.FLINT_API_KEY = "flint_test_PLACEHOLDER";
+  }
 });
 
 test("refuses a page on another origin", async () => {

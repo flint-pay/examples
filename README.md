@@ -4,11 +4,12 @@ Example apps that use Flint Pay from your own server and your own pages. Each ex
 
 ## Before you start
 
-- The server examples use the `@flintpay/node` 8.0.0-beta.19 SDK, pinned to an exact version, and every example pins the same one. Beta means method and field names can still change before 8.0.0 is final.
+- The headless and integration examples use the `@flintpay/node` 8.0.0-beta.19 SDK, pinned to an exact version, and they all pin the same one. Beta means method and field names can still change before 8.0.0 is final. The embedded checkout example uses `@flintpay/js` instead, also pinned to an exact version.
 - Every example runs in test mode only. Use a sandbox test key (`flint_test_...`) and Stripe test cards. The apps refuse live keys, and no money moves.
 - Each example needs a Flint sandbox with payments set up. The `README.md` in each example lists its requirements, the sandbox settings it changes, and the capabilities it can use. An example that needs something your sandbox does not have, such as ACH debit or Affirm, says so and stays usable without it.
 - Node.js 24 or later.
-- Checkout and the buyer account run on your own pages. One part stays Flint-hosted: the page a gift card recipient opens from the gift card email. The examples redeem and save gift cards but do not host that page.
+- In the headless examples, checkout and the buyer account run on your own pages. One part stays Flint-hosted: the page a gift card recipient opens from the gift card email. The examples redeem and save gift cards but do not host that page.
+- The embedded checkout example keeps the Pay button on your page and opens Flint's own checkout from it, so it has no checkout screens of its own.
 
 ## Examples
 
@@ -34,7 +35,7 @@ Example apps that use Flint Pay from your own server and your own pages. Each ex
 
 - Each folder is self-contained. Copy one folder out of this repository and it still runs: it has its own `package.json`, lockfile, `.env.example`, and tests, and it does not import code from another folder.
 - Some examples are designed to run together. Where two examples share a sign-in, the folder README says how, and each still runs alone.
-- Credentials stay on the server. The browser only receives what Stripe.js needs to collect and confirm a payment.
+- Credentials stay on the server. In the headless examples the browser only receives what Stripe.js needs to collect and confirm a payment. In the embedded checkout example it only receives values for the one checkout it opened.
 - Folders are added when their first example exists.
 
 ## Running an example

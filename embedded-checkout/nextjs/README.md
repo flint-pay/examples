@@ -1,6 +1,6 @@
 # Embedded checkout (Next.js)
 
-A Buy button on your own page that opens Flint's checkout, learns how it ended, and fulfills from a signed webhook. It uses [`@flintpay/js`](https://developers.withflintpay.com/docs/guides/flintpay-js) and the Next.js App Router, in 53 lines of app code.
+A Buy button on your own page that opens Flint's checkout, learns how it ended, and fulfills from a signed webhook. It uses [`@flintpay/js`](https://developers.withflintpay.com/docs/guides/flintpay-js) and the Next.js App Router, in 55 lines of app code.
 
 | File | What it does |
 | --- | --- |
@@ -19,6 +19,16 @@ This example uses `@flintpay/js` 0.1.0 and runs in test mode only.
 - Node.js 24 or later.
 - A Flint sandbox that can take card payments, and a sandbox test key (`flint_test_...`) with `checkouts.checkout_sessions.write`, `commerce.orders.write`, and `commerce.products.write` for setup.
 - The [Flint CLI](https://developers.withflintpay.com/docs/guides/cli), to receive webhooks locally. Optional.
+
+## Configuration
+
+| Variable | Value |
+| --- | --- |
+| `FLINT_API_KEY` | A sandbox key, `flint_test_...`. The routes refuse any other key. |
+| `FLINT_VARIANT_ID` | The variant the Buy button sells. `npm run setup -- --apply` prints one. |
+| `APP_ORIGIN` | The origin your page runs on, such as `http://localhost:4600`: scheme, host, and port, with no path and no trailing slash. For several, such as production and a preview host, separate exact origins with commas. Checkout opens only from these and returns the buyer only to them. |
+| `FLINT_WEBHOOK_ENDPOINT_ID` | Optional. The `whep_...` endpoint ID for the webhook route. |
+| `FLINT_API_BASE_URL` | Optional. Leave empty for `https://api.withflintpay.com`. |
 
 ## Quick start
 
@@ -42,7 +52,7 @@ The next payment logs `Order ord_... is paid`.
 ## Make it yours
 
 - Sell a cart or a signed-in buyer's items: return them from `resolve` in `app/api/checkout/route.ts`, taking the buyer from your own sign-in. See [Signed-in buyers and carts](https://developers.withflintpay.com/docs/guides/embedded-checkout#signed-in-buyers-and-carts).
-- Deploy: add your production origin to `APP_ORIGIN`, use a live key, and register the webhook route as an endpoint. See [Going live](https://developers.withflintpay.com/docs/guides/embedded-checkout#going-live).
+- Go live in your own app: remove the test-key check in `lib/flint.ts`, use a live key, set `APP_ORIGIN` to your production origin, and register the webhook route as an endpoint. See [Going live](https://developers.withflintpay.com/docs/guides/embedded-checkout#going-live).
 
 ## Checks
 
