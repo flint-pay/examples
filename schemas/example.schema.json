@@ -105,7 +105,10 @@
           ],
           "properties": {
             "package": {
-              "const": "@flintpay/node"
+              "enum": [
+                "@flintpay/node",
+                "@flintpay/js"
+              ]
             },
             "version": {
               "type": "string"

@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "kind": "example",
+  "id": "embedded-checkout/nextjs",
+  "area": "embedded-checkout",
+  "title": "Embedded checkout (Next.js)",
+  "summary": "A Buy button that opens Flint's checkout from your own page with @flintpay/js, one server route that creates the checkout, and a webhook route that fulfills, in under 60 lines of app code.",
+  "language": "typescript",
+  "runtime": {
+    "node": ">=24"
+  },
+  "status": "beta",
+  "status_note": "Uses @flintpay/js 0.1.0.",
+  "guides": [
+    {
+      "title": "Embedded checkout",
+      "url": "https://developers.withflintpay.com/docs/guides/embedded-checkout"
+    },
+    {
+      "title": "Embedded checkout events",
+      "url": "https://developers.withflintpay.com/docs/guides/embedded-checkout-events"
+    }
+  ],
+  "requires": {
+    "flint_sdk": {
+      "package": "@flintpay/js",
+      "version": "0.1.0"
+    },
+    "stripe_js": false,
+    "stripe_test_mode": true,
+    "sandbox": "any",
+    "second_sandbox": false,
+    "customer_account_mode": "any",
+    "webhooks": "optional",
+    "inbox": "none",
+    "capabilities": [],
+    "sandbox_setup": [
+      {
+        "id": "sample_product",
+        "required": true,
+        "how": "Run npm run setup -- --apply to create a $12.00 digital product, and set the FLINT_VARIANT_ID it prints."
+      },
+      {
+        "id": "webhook_endpoint",
+        "required": false,
+        "how": "Run flint listen --forward-to http://localhost:4600/api/webhooks/flint and set the endpoint ID it prints as FLINT_WEBHOOK_ENDPOINT_ID."
+      }
+    ]
+  },
+  "commands": {
+    "install": "npm ci",
+    "setup": "npm run setup -- --apply",
+    "dev": "npm run dev",
+    "check": "npm run check",
+    "test": "npm test"
+  },
+  "ports": [
+    4600
+  ],
+  "env": {
+    "file": ".env.example",
+    "required": [
+      "FLINT_API_KEY",
+      "FLINT_VARIANT_ID",
+      "APP_ORIGIN",
+      "PORT"
+    ],
+    "optional": [
+      "FLINT_WEBHOOK_ENDPOINT_ID",
+      "FLINT_API_BASE_URL"
+    ]
+  },
+  "ci": {
+    "check": true,
+    "integration": "none",
+    "browser": "none",
+    "e2e": "none"
+  }
+}

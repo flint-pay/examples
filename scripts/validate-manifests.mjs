@@ -61,9 +61,9 @@ export function validateManifest(manifest, id, packageJson, environmentSource) {
   }
   const needs = manifest.requires;
   requireCondition(needs && typeof needs === 'object', 'requires is required.');
-  requireCondition(needs.flint_sdk?.package === '@flintpay/node' &&
+  requireCondition(['@flintpay/node', '@flintpay/js'].includes(needs.flint_sdk?.package) &&
     /^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?(?:\+[a-z0-9.-]+)?$/i.test(needs.flint_sdk?.version ?? ''),
-  'requires.flint_sdk must pin an exact published @flintpay/node version.');
+  'requires.flint_sdk must pin an exact published @flintpay/node or @flintpay/js version.');
   for (const field of ['stripe_js', 'second_sandbox']) requireCondition(typeof needs[field] === 'boolean', `requires.${field} must be boolean.`);
   requireCondition(needs.stripe_test_mode === true, 'Only Stripe test mode is supported.');
   enumValue(needs.sandbox, ['any', 'dedicated'], 'requires.sandbox');
@@ -104,7 +104,7 @@ export function validateManifest(manifest, id, packageJson, environmentSource) {
     strings(manifest.covers, 'covers', pathPattern);
     requireCondition(manifest.covers.length > 0, 'An e2e harness must cover examples.');
   } else requireCondition(manifest.covers === undefined, 'covers is only supported for kind e2e.');
-  const sdk = packageJson.dependencies?.['@flintpay/node'] ?? packageJson.devDependencies?.['@flintpay/node'];
+  const sdk = packageJson.dependencies?.[needs.flint_sdk.package] ?? packageJson.devDependencies?.[needs.flint_sdk.package];
   requireCondition(sdk === needs.flint_sdk.version, 'The package SDK dependency must match the exact manifest pin.');
   for (const name of ['check', 'test']) requireCondition(typeof packageJson.scripts?.[name] === 'string', `Package script ${name} is required.`);
   const dependencies = { ...packageJson.dependencies, ...packageJson.devDependencies };
