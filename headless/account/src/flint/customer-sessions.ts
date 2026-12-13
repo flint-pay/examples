@@ -9,7 +9,8 @@ export class CustomerSessions {
   identity:IdentityStore;client:Client;auth:Auth;config:Config;sandboxId:string;locks:ResourceLocks;
   constructor(identity:IdentityStore,client:Client,auth:Auth,config:Config,sandboxId:string){this.identity=identity;this.client=client;this.auth=auth;this.config=config;this.sandboxId=sandboxId;this.locks=new ResourceLocks(identity.db);identity.db.exec('CREATE TABLE IF NOT EXISTS account_customer_session_generation(user_id TEXT NOT NULL,sandbox_id TEXT NOT NULL,generation INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(user_id,sandbox_id)); CREATE TABLE IF NOT EXISTS account_pending_revocations(customer_session_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,sandbox_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,created_at INTEGER NOT NULL)');}
   save(user:User,session:CustomerSessionWithSecret):CustomerVault {
-    if(session.customer_id!==user.flint_customer_id)throw new LocalError('INVALID_CUSTOMER_SESSION',401);
+    // A replay by another credential withholds the secret and refresh token, so it can't be stored.
+    if(session.customer_id!==user.flint_customer_id||!session.secret||!session.refresh_token)throw new LocalError('INVALID_CUSTOMER_SESSION',401);
     const vault={user_id:user.user_id,sandbox_id:this.sandboxId,customer_session_id:session.customer_session_id,secret:session.secret,refresh_token:session.refresh_token,expires_at:Date.parse(session.expires_at),refresh_expires_at:Date.parse(session.refresh_token_expires_at)};
     if(!Number.isFinite(vault.expires_at)||!Number.isFinite(vault.refresh_expires_at))throw new LocalError('INVALID_CUSTOMER_SESSION',401);
     this.identity.saveVault(vault);return vault;

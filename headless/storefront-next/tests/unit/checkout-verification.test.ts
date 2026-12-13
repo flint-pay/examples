@@ -81,7 +81,7 @@ test('a payment that keeps the card for the buyer to confirm is remembered, and 
   const read=(requiresCode:boolean)=>({record:checkouts.record('chk_fixture'),session:{save_payment_method_requires_verification:requiresCode}}) as unknown as ReadCheckout;
   const awaiting=()=>checkouts.details(checkouts.record('chk_fixture')).awaiting_card_save;
   try{
-    checkouts.rememberCardSave(read(false),{save_payment_method:true,save_payment_method_phone:'+14155552671'});
+    checkouts.rememberCardSave(read(false),{save_payment_method:true,save_payment_method_phone:'+14155550123'});
     assert.equal(awaiting(),true);
     // The rest of the checkout's details are kept.
     assert.deepEqual(checkouts.details(checkouts.record('chk_fixture')).verification,f.verification);

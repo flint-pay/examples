@@ -46,7 +46,7 @@ function safeFields(value:unknown,keys:readonly string[]){
 function safePaymentSource(value:unknown){
   const out=safeFields(value,['type']);if(!out)return undefined;
   const source=value as Record<string,unknown>;
-  const card=safeFields(source.card,['brand','last4','payment_method_id']);if(card)out.card=card;
+  const card=safeFields(source.card,['brand','last4','country','funding','payment_method_id']);if(card)out.card=card;
   const bank=safeFields(source.ach_debit,['account_type','bank_name','last4']);if(bank)out.ach_debit=bank;
   return out;
 }

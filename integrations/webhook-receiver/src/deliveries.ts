@@ -60,9 +60,14 @@ export async function resendDelivery({ client, auth }: Deps, inbox: Inbox, webho
 
 /** Asks Flint to send a small fixture event to the endpoint now. Test events are delivered once and never retried. */
 export async function sendTestEvent({ client, auth }: Deps, endpointId: string, eventType: string): Promise<WebhookDeliveryAction> {
-  return client.webhookEndpoints.createTestEvent(
+  const result = await client.webhookEndpoints.createTestEvent(
     endpointId,
     { event_type: eventType as CreateWebhookTestEventRequestInput['event_type'] },
     auth.merchant(`examples-webhook-test-${randomUUID()}`),
   );
+  // A registered endpoint answers with the delivery. Only a flint listen endpoint answers with a stream event.
+  if (!('attempt_status' in result)) {
+    throw new Error(`Flint published ${result.webhook_event_id} to the flint listen stream, not to a registered endpoint's delivery.`);
+  }
+  return result as WebhookDeliveryAction;
 }

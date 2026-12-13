@@ -27,7 +27,7 @@ export async function exerciseAccountApi(operator: Operator, customerId: string,
       const pin = operator.clients.config.pins.A;
       await operator.ledger.record({ resource: session.customer_session_id, type: 'customer_session', mode: 'test', sandbox: 'A', merchant: pin.merchantId, sandboxId: pin.sandboxId, createdBy: operator.ledger.run, purpose: 'account-public-api-integration', cleanup: 'customer_session', owner: 'headless e2e', reviewAt, owned: true });
     });
-    const rotated = clients.buyer(refreshed.secret); buyers.push(rotated);
+    const rotated = clients.buyer(refreshed.secret!); buyers.push(rotated);
     invariant((await rotated.me.get()).customer_id === customerId, 'ACCOUNT_REFRESH_MUST_AUTHORIZE_CUSTOMER');
     const revoked = await operator.ledger.action('account-api-revoke', 'A', 'customerSessions.revoke', [refreshed.customer_session_id, {}], async key => (await operator.clients.writable('A')).customerSessions.revoke(refreshed.customer_session_id, {}, { idempotencyKey: key }), async () => {});
     invariant(revoked.status === 'revoked' && revoked.customer_session_id === refreshed.customer_session_id, 'ACCOUNT_SESSION_REVOCATION_REQUIRED');

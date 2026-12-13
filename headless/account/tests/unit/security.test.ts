@@ -35,7 +35,7 @@ test('gift history retains published transaction names and dates without legacy 
   assert.deepEqual(safe,{gift_card_transaction_id:transaction.gift_card_transaction_id,transaction_type:transaction.transaction_type,amount_money:transaction.amount_money,balance_after_money:transaction.balance_after_money,posted_at:transaction.posted_at});
 });
 test('payment summaries retain published card and bank display fields without private source details',()=>{
-  const card={type:'card',card:{brand:'visa',last4:'4242',payment_method_id:'method_example'}} satisfies PaymentSourceSummary;
+  const card={type:'card',card:{brand:'visa',last4:'4242',country:'US',funding:'credit',payment_method_id:'method_example'}} satisfies PaymentSourceSummary;
   const bank={type:'ach_debit',ach_debit:{account_type:'checking',bank_name:'Example Bank',last4:'6789'}} satisfies PaymentSourceSummary;
   assert.deepEqual(project('payment',{payment_source:{...card,card:{...card.card,fingerprint:'private',metadata:{private:'private'},client_secret:'pi_example_secret_PLACEHOLDER'},provider:'private'}}).payment_source,card);
   assert.deepEqual(project('payment',{payment_source:{...bank,ach_debit:{...bank.ach_debit,routing_number:'private',account_number:'private'}}}).payment_source,bank);
