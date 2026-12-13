@@ -20,7 +20,7 @@ export async function exerciseOwnSessionRefresh(operator: Operator, customerId: 
     const pin = operator.clients.config.pins.A;
     await operator.ledger.record({ resource: session.customer_session_id, type: 'customer_session', mode: 'test', sandbox: 'A', merchant: pin.merchantId, sandboxId: pin.sandboxId, createdBy: operator.ledger.run, purpose: 'own-public-refresh-family', cleanup: 'customer_session', owner: 'headless e2e', reviewAt, owned: true });
   });
-  invariant((await sessionCall(() => buyerClient(second.secret).me.get())).customer_id === customerId, 'OWN_REFRESH_MUST_AUTHORIZE_CUSTOMER');
+  invariant((await sessionCall(() => buyerClient(second.secret!).me.get())).customer_id === customerId, 'OWN_REFRESH_MUST_AUTHORIZE_CUSTOMER');
   let replayError: any;
   try {
     await operator.ledger.action('own-session-superseded-replay', 'A', 'customerSessions.refresh', args, async key => {
@@ -28,7 +28,7 @@ export async function exerciseOwnSessionRefresh(operator: Operator, customerId: 
     }, async () => {});
   } catch (error) { replayError = error; }
   invariant(replayError?.code === 'CUSTOMER_SESSION_REFRESH_REUSED', 'OWN_SUPERSEDED_REFRESH_MUST_REVOKE_FAMILY');
-  const invalid = await sessionCall(() => buyerClient(second.secret).me.get()).then(() => null, apiFailure);
+  const invalid = await sessionCall(() => buyerClient(second.secret!).me.get()).then(() => null, apiFailure);
   invariant(invalid?.status === 404 && invalid?.code === 'CUSTOMER_SESSION_NOT_FOUND', 'OWN_REUSED_SESSION_FAMILY_MUST_BE_INVALID');
   return ['PUBLIC_OWN_SESSION_REFRESH_ROTATION_REUSE_FAMILY_REVOCATION'];
 }

@@ -21,14 +21,14 @@ test('every operator method exists in the exact published SDK', () => {
 
 test('invoice fixture creates a taxed order before drafting and replays interrupted issue through the published SDK', async () => setup(async (ledger, dir) => {
   const zero = { amount: '0' as const, currency: 'USD' }, subtotal = { amount: '12000' as const, currency: 'USD' }, tax = { amount: '1065' as const, currency: 'USD' }, total = { amount: '13065' as const, currency: 'USD' };
-  const order: Order = {active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
+  const order: Order = {has_unshipped_quantity:false,is_on_payment_terms:false,loyalty:null,placed_on_account_at:null,active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
     version: 1, charges: [], checkout_session_ids: [], discounts: [], fulfillments: [], gift_card_settlements: [], gift_card_tender_enabled: true, gift_cards: [], governing_delivery_selection_id: null, payment_intent_ids: [], refund_ids: [], return_credit_settlements: [], tips: [], order_id: 'ord_UNIT_FAKE',  status: 'open', payment_status: 'unpaid', refund_status: 'none',
-    line_items: [{backordered_quantity:0,expected_ship_date:null,order_edit_id:null,order_id:'ord_UNIT_FAKE',payment_link_line_item_key:null,product_type:'service',release_date:null,removed_quantity:0,type:'custom', order_line_item_id: 'oli_UNIT_FAKE', name: 'Acceptance service', quantity: 1, categories: [], bundle_components: [], inventory_snapshot: null, modifiers: [], purchased_gift_cards: [], selected_options: [], refunded_quantity: 0, unit_price_money: subtotal, base_subtotal_money: subtotal, subtotal_money: subtotal, tax_money: tax, total_money: total, discount_money: zero, modifier_total_money: zero, refunded_money: zero }],
+    line_items: [{digital_delivery_url:null,license_key_quantity:0,refundable:{quantity:0,gross_money:{amount:'0',currency:'USD'},discount_money:{amount:'0',currency:'USD'},tax_money:{amount:'0',currency:'USD'},total_money:{amount:'0',currency:'USD'}},backordered_quantity:0,expected_ship_date:null,order_edit_id:null,order_id:'ord_UNIT_FAKE',payment_link_line_item_key:null,product_type:'service',release_date:null,removed_quantity:0,type:'custom', order_line_item_id: 'oli_UNIT_FAKE', name: 'Acceptance service', quantity: 1, categories: [], bundle_components: [], inventory_snapshot: null, modifiers: [], purchased_gift_cards: [], selected_options: [], refunded_quantity: 0, unit_price_money: subtotal, base_subtotal_money: subtotal, subtotal_money: subtotal, tax_money: tax, total_money: total, discount_money: zero, modifier_total_money: zero, refunded_money: zero }],
     pricing_amounts: { additive_tax_money: zero, inclusive_tax_money: zero, charge_money: zero, discount_money: zero, requested_tip_money: zero, subtotal_money: subtotal, tax_money: tax, total_money: total },
     settlement_amounts: {dispute_lost_money:{amount:'0',currency:'USD'},disputed_money:{amount:'0',currency:'USD'},overpaid_money:{amount:'0',currency:'USD'},released_money:{amount:'0',currency:'USD'},removed_money:{amount:'0',currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
     tax: { enabled: true, mode: 'automatic', status: 'calculated',  },
   };
-  const invoice: Invoice = {settlement_amounts:{credited_money:zero,currently_due_money:zero,late_fee_money:zero,net_collected_money:{amount:'0',currency:'USD'},outstanding_money:total,paid_money:zero,refunded_money:zero,written_off_money:zero},pricing_amounts:{subtotal_money:total,total_money:total,discount_money:{amount:'0',currency:'USD'},charge_money:{amount:'0',currency:'USD'},requested_tip_money:{amount:'0',currency:'USD'},tax_money:{amount:'0',currency:'USD'},additive_tax_money:{amount:'0',currency:'USD'},inclusive_tax_money:{amount:'0',currency:'USD'}},created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',supported_actions:[], cc_emails: [], collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: ['card'] } }, external_reference_id: null, footer: null, memo: null,  payment_due: { type: 'date', due_date: '2000-01-15' }, po_number: null, recipient_email: null, reference: null, schedule_entries: [], scheduled_issue_at: null, service_date: null, subscription_id: null,   invoice_id: 'inv_UNIT_FAKE', order_id: order.order_id, merchant_id: config.pins.A.merchantId, status: 'draft', version: 1, collection_block_status: 'none',      refund_status: 'none', is_overdue: false, late_fees: [], reminders_paused: false };
+  const invoice: Invoice = {idempotency_key:null,placing_checkout_session_id:null,settlement_amounts:{credited_money:zero,currently_due_money:zero,late_fee_money:zero,net_collected_money:{amount:'0',currency:'USD'},outstanding_money:total,paid_money:zero,refunded_money:zero,written_off_money:zero},pricing_amounts:{subtotal_money:total,total_money:total,discount_money:{amount:'0',currency:'USD'},charge_money:{amount:'0',currency:'USD'},requested_tip_money:{amount:'0',currency:'USD'},tax_money:{amount:'0',currency:'USD'},additive_tax_money:{amount:'0',currency:'USD'},inclusive_tax_money:{amount:'0',currency:'USD'}},created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',supported_actions:[], cc_emails: [], collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: ['card'] } }, external_reference_id: null, footer: null, memo: null,  payment_due: { type: 'date', due_date: '2000-01-15' }, po_number: null, recipient_email: null, reference: null, schedule_entries: [], scheduled_issue_at: null, service_date: null, subscription_id: null,   invoice_id: 'inv_UNIT_FAKE', order_id: order.order_id, merchant_id: config.pins.A.merchantId, status: 'draft', version: 1, collection_block_status: 'none',      refund_status: 'none', is_overdue: false, late_fees: [], reminders_paused: false };
   const orderInput: CreateOrderRequestInput = {
     customer_id: 'cus_UNIT_FAKE', line_items: [{ type: 'custom', name: 'Acceptance service', quantity: 1, unit_price_money: subtotal, fulfillment: { requirement: 'none' }, tax: { taxable: true } }],
     tax: { enabled: true, location: { address_source: 'provided', address_type: 'billing_address', address: { line1: '11 Wall Street', city: 'New York', state: 'NY', postal_code: '10005', country: 'US' } } }, metadata: { e2e_run: run },
@@ -92,13 +92,13 @@ test('invoice fixtures use card by default and request only the explicit provide
   ];
   for (const item of cases) await t.test(item.name, async () => setup(async ledger => {
     const zero = { amount: '0' as const, currency: 'USD' }, total = { amount: '12000' as const, currency: 'USD' };
-    const order: Order = {active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
+    const order: Order = {has_unshipped_quantity:false,is_on_payment_terms:false,loyalty:null,placed_on_account_at:null,active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
       version: 1, charges: [], checkout_session_ids: [], discounts: [], fulfillments: [], gift_card_settlements: [], gift_card_tender_enabled: true, gift_cards: [], governing_delivery_selection_id: null, payment_intent_ids: [], refund_ids: [], return_credit_settlements: [], tips: [], order_id: 'ord_UNIT_FAKE',  status: 'open', payment_status: 'unpaid', refund_status: 'none', line_items: [],
       pricing_amounts: { additive_tax_money: zero, inclusive_tax_money: zero, charge_money: zero, discount_money: zero, requested_tip_money: zero, subtotal_money: total, tax_money: zero, total_money: total },
       settlement_amounts: {dispute_lost_money:{amount:'0',currency:'USD'},disputed_money:{amount:'0',currency:'USD'},overpaid_money:{amount:'0',currency:'USD'},released_money:{amount:'0',currency:'USD'},removed_money:{amount:'0',currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
       tax: { enabled: true, mode: 'automatic', status: 'calculated',  },
     };
-    const invoiceFixture: Invoice = {settlement_amounts:{credited_money:zero,currently_due_money:zero,late_fee_money:zero,net_collected_money:{amount:'0',currency:'USD'},outstanding_money:total,paid_money:zero,refunded_money:zero,written_off_money:zero},pricing_amounts:{subtotal_money:total,total_money:total,discount_money:{amount:'0',currency:'USD'},charge_money:{amount:'0',currency:'USD'},requested_tip_money:{amount:'0',currency:'USD'},tax_money:{amount:'0',currency:'USD'},additive_tax_money:{amount:'0',currency:'USD'},inclusive_tax_money:{amount:'0',currency:'USD'}},created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',supported_actions:[], cc_emails: [], collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: ['card'] } }, external_reference_id: null, footer: null, memo: null,  payment_due: { type: 'date', due_date: '2000-01-15' }, po_number: null, recipient_email: null, reference: null, schedule_entries: [], scheduled_issue_at: null, service_date: null, subscription_id: null,   invoice_id: 'inv_UNIT_FAKE', order_id: order.order_id, merchant_id: config.pins.A.merchantId, status: 'draft', version: 1, collection_block_status: 'none',      refund_status: 'none', is_overdue: false, late_fees: [], reminders_paused: false };
+    const invoiceFixture: Invoice = {idempotency_key:null,placing_checkout_session_id:null,settlement_amounts:{credited_money:zero,currently_due_money:zero,late_fee_money:zero,net_collected_money:{amount:'0',currency:'USD'},outstanding_money:total,paid_money:zero,refunded_money:zero,written_off_money:zero},pricing_amounts:{subtotal_money:total,total_money:total,discount_money:{amount:'0',currency:'USD'},charge_money:{amount:'0',currency:'USD'},requested_tip_money:{amount:'0',currency:'USD'},tax_money:{amount:'0',currency:'USD'},additive_tax_money:{amount:'0',currency:'USD'},inclusive_tax_money:{amount:'0',currency:'USD'}},created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',supported_actions:[], cc_emails: [], collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: ['card'] } }, external_reference_id: null, footer: null, memo: null,  payment_due: { type: 'date', due_date: '2000-01-15' }, po_number: null, recipient_email: null, reference: null, schedule_entries: [], scheduled_issue_at: null, service_date: null, subscription_id: null,   invoice_id: 'inv_UNIT_FAKE', order_id: order.order_id, merchant_id: config.pins.A.merchantId, status: 'draft', version: 1, collection_block_status: 'none',      refund_status: 'none', is_overdue: false, late_fees: [], reminders_paused: false };
     let policy: InvoicePaymentPolicy | undefined;
     const client = new Client({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxAttempts: 1, transport: async (input, init) => {
       const path = new URL(String(input)).pathname, body = JSON.parse(String(init!.body));
@@ -153,11 +153,13 @@ function subscriptionPlanStep(quantity: unknown = 1): PlanStep {
     line_items: [{ type: 'variant', variant_id: 'var_UNIT_FAKE', quantity, modifiers: [{ type: 'catalog', modifier_id: 'mod_UNIT_FAKE', quantity: 1 }] }],
   }], creates: [{ path: 'subscription_plan_id', type: 'plan', cleanup: 'review', reviewAt: '2000-02-01T00:00:00Z' }], purpose: 'unit-plan' };
 }
-function subscriptionUpdateStep(quantity: unknown = 1): PlanStep {
-  return { name: 'numeric-update', sandbox: 'A', operation: 'subscriptions.update', args: ['sub_UNIT_FAKE', { quantity, expected_version: 1 }], creates: [], purpose: 'unit-update' };
+const subscriptionUpdate: UpdateSubscriptionRequestInput = { metadata: { e2e_run: run }, expected_version: 1 };
+const subscriptionCheckout: CreateCheckoutSessionRequestInput = { type: 'subscription_plan', subscription_plan_id: 'plan_UNIT_FAKE', subscription_terms: { billing_interval: 'monthly', billing_interval_count: 2 } };
+function subscriptionUpdateStep(body: unknown = subscriptionUpdate): PlanStep {
+  return { name: 'numeric-update', sandbox: 'A', operation: 'subscriptions.update', args: ['sub_UNIT_FAKE', body], creates: [], purpose: 'unit-update' };
 }
-function subscriptionCheckoutStep(quantity: unknown = 1): PlanStep {
-  return { name: 'numeric-checkout', sandbox: 'A', operation: 'checkoutSessions.create', args: [{ type: 'subscription_plan', subscription_plan_id: 'plan_UNIT_FAKE', subscription_terms: { quantity } }], creates: [{ path: 'checkout_session.checkout_session_id', type: 'checkout_session', cleanup: 'checkout_session', reviewAt: '2000-02-01T00:00:00Z' }], purpose: 'unit-checkout' };
+function subscriptionCheckoutStep(body: unknown = subscriptionCheckout): PlanStep {
+  return { name: 'numeric-checkout', sandbox: 'A', operation: 'checkoutSessions.create', args: [body], creates: [{ path: 'checkout_session.checkout_session_id', type: 'checkout_session', cleanup: 'checkout_session', reviewAt: '2000-02-01T00:00:00Z' }], purpose: 'unit-checkout' };
 }
 async function ownSubscription(ledger: Ledger) {
   await ledger.record({ resource: 'sub_UNIT_FAKE', type: 'subscription', mode: 'test', sandbox: 'A', merchant: 'mer_PLACEHOLDER', sandboxId: 'test_PLACEHOLDER_A', createdBy: run, purpose: 'unit', cleanup: 'subscription', owner: 'unit', reviewAt: '2000-02-01T00:00:00Z', owned: true });
@@ -192,8 +194,8 @@ test('subscription plan numeric line quantity executes through applyPlan and the
   await assert.rejects(() => resumed.execute(subscriptionPlanStep(2)), { code: 'IDEMPOTENCY_REQUEST_CHANGED' });
   assert.equal(calls, 1);
 }));
-test('subscription update numeric quantity retains exact version and run-owned authority through execute', async () => setup(async (ledger, dir) => {
-  const input: UpdateSubscriptionRequestInput = { quantity: 100, expected_version: 1 }, step = subscriptionUpdateStep(100);
+test('subscription update retains exact version and run-owned authority through execute', async () => setup(async (ledger, dir) => {
+  const input = subscriptionUpdate, step = subscriptionUpdateStep();
   let calls = 0;
   const fake = { subscriptions: { update: async (id: string, body: UpdateSubscriptionRequestInput, options: { idempotencyKey: string }) => {
     calls++; assert.equal(id, 'sub_UNIT_FAKE'); assert.deepEqual(body, input);
@@ -201,7 +203,7 @@ test('subscription update numeric quantity retains exact version and run-owned a
     assert.equal(durable.state.actions['A:numeric-update'].phase, 'unknown');
     assert.deepEqual(durable.state.actions['A:numeric-update'].args, [id, input]);
     assert.equal(durable.state.actions['A:numeric-update'].key, options.idempotencyKey);
-    return Object.defineProperty({ subscription_id: id, quantity: body.quantity, version: 2 },'lastResponse',{value:{},configurable:true});
+    return Object.defineProperty({ subscription_id: id, metadata: body.metadata, version: 2 },'lastResponse',{value:{},configurable:true});
   } } };
   const clients = { config, writable: async () => fake } as unknown as VerifiedClients;
   const operator = new Operator(clients, ledger, {} as Fixtures);
@@ -215,8 +217,7 @@ test('subscription update numeric quantity retains exact version and run-owned a
   assert.deepEqual(loaded.state.actions['A:numeric-update'].args, ['sub_UNIT_FAKE', input]);
 }));
 test('subscription checkout restart replays the same key and terms to recover its redacted session ID', async () => setup(async (ledger, dir) => {
-  const input: CreateCheckoutSessionRequestInput = { type: 'subscription_plan', subscription_plan_id: 'plan_UNIT_FAKE', subscription_terms: { quantity: 100 } };
-  const step = { ...subscriptionCheckoutStep(100), args: [input] };
+  const input = subscriptionCheckout, step = subscriptionCheckoutStep();
   let calls = 0; const keys: string[] = [];
   const fake = { checkoutSessions: { create: async (body: CreateCheckoutSessionRequestInput, options: { idempotencyKey: string }) => {
     calls++; keys.push(options.idempotencyKey); assert.deepEqual(body, input);
@@ -238,19 +239,29 @@ test('subscription checkout restart replays the same key and terms to recover it
   assert.equal(loaded.state.resources[0].resource, 'cs_UNIT_FAKE');
   assert.equal(loaded.state.resources[0].type, 'checkout_session'); assert.equal(loaded.state.resources[0].owned, true);
 }));
-test('subscription quantities obey their published bounds and reject invalid values before journaling or SDK calls', async () => setup(async ledger => {
+test('a plan line quantity obeys its published bound and rejects invalid values before journaling or SDK calls', async () => setup(async ledger => {
+  let calls = 0;
+  const operator = new Operator({ config, writable: async () => { calls++; return {}; } } as unknown as VerifiedClients, ledger, {} as Fixtures);
+  for (const quantity of [1, 9999]) operator.validate(subscriptionPlanStep(quantity));
+  const omitted = subscriptionPlanStep();
+  delete omitted.args[0].line_items[0].quantity;
+  operator.validate(omitted);
+  for (const quantity of ['1', '9999', 0, -1, 1.5, 10000, 2 ** 31 - 1, 2 ** 31, -(2 ** 31) - 1, NaN, Infinity, null, true]) {
+    await assert.rejects(() => operator.execute(subscriptionPlanStep(quantity)), { code: 'EXACT_FIXTURE_INTEGER_REQUIRED' });
+  }
+  assert.equal(calls, 0); assert.deepEqual(ledger.state.actions, {});
+}));
+test('a subscription quantity Flint no longer accepts fails the dry run before journaling or SDK calls', async () => setup(async ledger => {
   let calls = 0;
   const operator = new Operator({ config, writable: async () => { calls++; return {}; } } as unknown as VerifiedClients, ledger, {} as Fixtures);
   await ownSubscription(ledger);
-  for (const [makeStep, max] of [[subscriptionPlanStep, 9999], [subscriptionUpdateStep, 100], [subscriptionCheckoutStep, 100]] as const) {
-    for (const quantity of [1, max]) operator.validate(makeStep(quantity));
-    const omitted = makeStep();
-    if (omitted.operation === 'subscriptionPlans.create') delete omitted.args[0].line_items[0].quantity;
-    else if (omitted.operation === 'subscriptions.update') delete omitted.args[1].quantity;
-    else delete omitted.args[0].subscription_terms.quantity;
-    operator.validate(omitted);
-    for (const quantity of ['1', '9999', 0, -1, 1.5, max + 1, 2 ** 31 - 1, 2 ** 31, -(2 ** 31) - 1, NaN, Infinity, null, true]) {
-      await assert.rejects(() => operator.execute(makeStep(quantity)), { code: 'EXACT_FIXTURE_INTEGER_REQUIRED' });
+  operator.validate(subscriptionUpdateStep()); operator.validate(subscriptionCheckoutStep());
+  for (const quantity of [1, 100]) {
+    const update = subscriptionUpdateStep({ ...subscriptionUpdate, quantity });
+    const checkout = subscriptionCheckoutStep({ ...subscriptionCheckout, subscription_terms: { ...subscriptionCheckout.subscription_terms, quantity } });
+    for (const step of [update, checkout]) {
+      assert.throws(() => operator.validate(step), { code: 'SUBSCRIPTION_QUANTITY_REMOVED' });
+      await assert.rejects(() => operator.execute(step), { code: 'SUBSCRIPTION_QUANTITY_REMOVED' });
     }
   }
   assert.equal(calls, 0); assert.deepEqual(ledger.state.actions, {});
@@ -356,9 +367,9 @@ test('challenge probe satisfies order tax and embedded checkout inputs through t
   const orderId = 'ord_UNIT_FAKE', sessionId = 'cs_UNIT_FAKE', paths: string[] = [];
   const origin = 'http://localhost:4100', returnUrl = `${origin}/`;
   const zero = { amount: '0' as const, currency: 'USD' }, total = { amount: '200' as const, currency: 'USD' };
-  const order: Order = {active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
+  const order: Order = {has_unshipped_quantity:false,is_on_payment_terms:false,loyalty:null,placed_on_account_at:null,active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
     order_id: orderId, version: 5, charges: [], checkout_session_ids: [], discounts: [], fulfillments: [], gift_card_settlements: [], gift_card_tender_enabled: true, gift_cards: [], governing_delivery_selection_id: null, payment_intent_ids: [], refund_ids: [], return_credit_settlements: [], tips: [],  status: 'open', payment_status: 'unpaid', refund_status: 'none',
-    line_items: [{backordered_quantity:0,expected_ship_date:null,order_edit_id:null,order_id:'ord_UNIT_FAKE',payment_link_line_item_key:null,product_type:'service',release_date:null,removed_quantity:0,type:'custom', order_line_item_id: 'oli_UNIT_FAKE', name: 'Gift card verification probe', quantity: 1, categories: [], bundle_components: [], inventory_snapshot: null, modifiers: [], purchased_gift_cards: [], selected_options: [], refunded_quantity: 0, unit_price_money: total, base_subtotal_money: total, subtotal_money: total, tax_money: zero, total_money: total, discount_money: zero, modifier_total_money: zero, refunded_money: zero, tax: { taxable: false } }],
+    line_items: [{digital_delivery_url:null,license_key_quantity:0,refundable:{quantity:0,gross_money:{amount:'0',currency:'USD'},discount_money:{amount:'0',currency:'USD'},tax_money:{amount:'0',currency:'USD'},total_money:{amount:'0',currency:'USD'}},backordered_quantity:0,expected_ship_date:null,order_edit_id:null,order_id:'ord_UNIT_FAKE',payment_link_line_item_key:null,product_type:'service',release_date:null,removed_quantity:0,type:'custom', order_line_item_id: 'oli_UNIT_FAKE', name: 'Gift card verification probe', quantity: 1, categories: [], bundle_components: [], inventory_snapshot: null, modifiers: [], purchased_gift_cards: [], selected_options: [], refunded_quantity: 0, unit_price_money: total, base_subtotal_money: total, subtotal_money: total, tax_money: zero, total_money: total, discount_money: zero, modifier_total_money: zero, refunded_money: zero, tax: { taxable: false } }],
     pricing_amounts: { additive_tax_money: zero, inclusive_tax_money: zero, charge_money: zero, discount_money: zero, requested_tip_money: zero, subtotal_money: total, tax_money: zero, total_money: total },
     settlement_amounts: {dispute_lost_money:{amount:'0',currency:'USD'},disputed_money:{amount:'0',currency:'USD'},overpaid_money:{amount:'0',currency:'USD'},released_money:{amount:'0',currency:'USD'},removed_money:{amount:'0',currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
     tax: { enabled: true, mode: 'automatic', status: 'calculated',  },

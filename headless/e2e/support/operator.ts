@@ -64,10 +64,11 @@ export class Operator {
       if (!value || typeof value !== 'object') return;
       if ('amount' in value && 'currency' in value) money(value);
       for (const [key, field] of Object.entries(value)) {
-        // These subscription quantities have extra bounds; every counter uses a safe integer number.
-        const maxQuantity = key === 'quantity' && step.operation === 'subscriptionPlans.create' && path.length === 3 && path[0] === 0 && path[1] === 'line_items' && typeof path[2] === 'number' ? 9999
-          : key === 'quantity' && step.operation === 'subscriptions.update' && path.length === 1 && path[0] === 1 ? 100
-          : key === 'quantity' && step.operation === 'checkoutSessions.create' && path.length === 2 && path[0] === 0 && path[1] === 'subscription_terms' ? 100 : undefined;
+        // Flint no longer takes a quantity on a subscription update or in checkout subscription_terms, and the SDK refuses one before sending.
+        invariant(!(key === 'quantity' && ((step.operation === 'subscriptions.update' && path.length === 1 && path[0] === 1)
+          || (step.operation === 'checkoutSessions.create' && path.length === 2 && path[0] === 0 && path[1] === 'subscription_terms'))), 'SUBSCRIPTION_QUANTITY_REMOVED');
+        // A plan line's quantity has an extra bound; every counter uses a safe integer number.
+        const maxQuantity = key === 'quantity' && step.operation === 'subscriptionPlans.create' && path.length === 3 && path[0] === 0 && path[1] === 'line_items' && typeof path[2] === 'number' ? 9999 : undefined;
         if (maxQuantity !== undefined) invariant(typeof field === 'number' && Number.isInteger(field) && field >= 1 && field <= maxQuantity, 'EXACT_FIXTURE_INTEGER_REQUIRED');
         else if (['quantity', 'order_revision', 'expected_version'].includes(key)) invariant(typeof field === 'number' && Number.isSafeInteger(field) && field >= 0, 'EXACT_FIXTURE_INTEGER_REQUIRED');
         if (Array.isArray(field)) field.forEach((item, index) => exact(item, [...path, key, index])); else exact(field, [...path, key]);

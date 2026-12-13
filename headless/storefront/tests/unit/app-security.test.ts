@@ -48,12 +48,13 @@ test('signed test webhooks deduplicate and cannot turn an unverified browser ord
     assert.equal(app.store.get<{object_id:string}>('SELECT object_id FROM webhook_events')?.object_id,'local-order');
   }finally{app.store.close();app.identity.close();}
 });
-test('legacy flat webhook data is refused by the current SDK envelope',async()=>{
+test('an event queued before payload version 2 keeps its flat data and is processed once',async()=>{
   const key=randomBytes(32);const app=runtime('whsec_'+key.toString('base64'));
   const event={event_source:'merchant',sandbox_id:'sandbox_example',api_version:'2026-09-07',webhook_event_id:'queued-event',event_type:'order.paid',payload_version:1,mode:'test',merchant_id:'merchant-unit',created_at:new Date().toISOString(),test:false,request:null,data:{order_id:'queued-order',payment_status:'paid',status:'open'}} as unknown as OrderPaidMerchantEvent;
   try{
-    assert.equal((await deliverWebhook(app,key,event)).status,400);
-    assert.equal(app.store.all('SELECT * FROM webhook_events').length,0);
+    assert.equal((await deliverWebhook(app,key,event)).status,200);
+    assert.equal(app.store.all('SELECT * FROM webhook_events').length,1);
+    assert.deepEqual(app.store.all('SELECT order_id FROM order_signals').map(row=>({...(row as object)})),[{order_id:'queued-order'}]);
   }finally{app.store.close();app.identity.close();}
 });
 test('published checkout invalidation data targets its session and deduplicates delivery',async()=>{

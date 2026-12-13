@@ -22,7 +22,7 @@ for(const surface of ['invoice','return'] as const)test(`${surface} provider ret
     const client={me:{getInvoice:async()=>invoice,getReturn:async()=>resource},checkoutSessions:{get:async()=>checkout},orders:{get:async()=>{if(failRead){failRead=false;throw new Error('refusal read failed');}return order;},pay:async(_id:string,body:PayOrderRequestInput,options:RequestOptions)=>{
       sent.push({body,key:options.idempotencyKey});
       if(sent.length===1){
-        order.active_payment_attempt={order_id:order.order_id,order_payment_attempt_id:'attempt_example',status:'requires_action',mode:'payment',is_resumable:true,pending_actions:[],payment_intents:[],gift_card_redemptions:[],supported_actions:[],expected_outstanding_money:money};
+        order.active_payment_attempt={idempotency_key:null,order_id:order.order_id,order_payment_attempt_id:'attempt_example',status:'requires_action',mode:'payment',is_resumable:true,pending_actions:[],payment_intents:[],gift_card_redemptions:[],supported_actions:[],expected_outstanding_money:money};
         failRead=true;throw new errors.ConflictError('URL unsupported',{status:409,code:'ACTION_NOT_ALLOWED',outcome:'response',details:[{code:'ACTION_NOT_ALLOWED',message:'URL unsupported',reason:'provider_action_unsupported'}]});
       }
       order.active_payment_attempt={...order.active_payment_attempt,status:'processing',is_resumable:false} as OrderPaymentAttempt;

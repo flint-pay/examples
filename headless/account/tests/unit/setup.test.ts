@@ -14,12 +14,12 @@ function localApi(initial:CustomerAccountSettings|null={mode:'flint_hosted'}){
   let account=initial??undefined,version=1,writes=0,lose:'before'|'after'|undefined,loseRead=false,normalize=false,beforeUpdate:((body:Write,key:string)=>void)|undefined;
   const attempts:{body:Write;key:string}[]=[],cache=new Map<string,{body:string;response:string}>();
   const request_id=`req_${'0'.repeat(26)}`,headers={'Content-Type':'application/json','Flint-Mode':'test','Flint-Sandbox-ID':'sandbox_example'};
-  const resource=()=>({merchant_id:'mer_example',created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',settings_id:'settings_example',settings_scope:'merchant',tax_identity:null,version,...(account?{customer_account:account}:{})});
+  const resource=()=>({merchant_id:'mer_example',created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',settings_id:'settings_example',settings_scope:'merchant',tax_identity:null,checkout:{default_delivery_methods:{mode:'all_active'}},version,...(account?{customer_account:account}:{})});
   const client=new Client({baseUrl:config.apiBaseUrl,maxAttempts:1,transport:async(input,init)=>{
     const path=new URL(String(input)).pathname;
     assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer flint_test_PLACEHOLDER');
-    const requirements={currently_due:[],eventually_due:[],past_due:[],pending_verification:[]};
-    if(path==='/v1/merchant')return new Response(JSON.stringify({data:{created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',merchant_id:'mer_example',organization_id:'org_example',email:'merchant@example.invalid',status:'active',version:1,readiness:{capabilities:[{capability:'accept_card_payments',domain:'payments',status:'ready',next_actions:[],requirements}],payments:{status:'ready',next_actions:[]},payouts:{status:'ready',next_actions:[]},requirements,observed_at:'2026-01-01T00:00:00Z'}},request_id}),{headers});
+    const requirements={currently_due:[],eventually_due:[],past_due:[],pending_verification:[],upcoming_due:[],errors:[]};
+    if(path==='/v1/merchant')return new Response(JSON.stringify({data:{created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',merchant_id:'mer_example',organization_id:'org_example',email:'merchant@example.invalid',status:'active',payments_account:{owner:'flint'},version:1,readiness:{capabilities:[{capability:'accept_card_payments',domain:'payments',status:'ready',next_actions:[],requirements}],payments:{status:'ready',next_actions:[]},payouts:{status:'ready',next_actions:[]},recommendations:[],requirements,observed_at:'2026-01-01T00:00:00Z'}},request_id}),{headers});
     assert.equal(path,'/v1/settings');
     if(init?.method==='GET'){if(loseRead){loseRead=false;throw new Error('Synthetic readback loss');}return new Response(JSON.stringify({data:resource(),request_id}),{headers});}
     const body=JSON.parse(String(init?.body)) as Write,key=new Headers(init?.headers).get('Idempotency-Key')!;
@@ -64,7 +64,7 @@ test('published SDK sends explicit null clearing and serializes expected_version
     calls++;assert.equal(new URL(String(input)).pathname,'/v1/settings');assert.equal(init?.method,'PATCH');
     assert.deepEqual(JSON.parse(String(init?.body)),{expected_version:1,customer_account:null});
     assert.equal(new Headers(init?.headers).get('Idempotency-Key'),'example-clear-key');
-    return new Response(JSON.stringify({data:{merchant_id:'mer_example',created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',settings_id:'settings_example',settings_scope:'merchant',tax_identity:null,version:2},request_id:`req_${'0'.repeat(26)}`}),{headers:{'Content-Type':'application/json','Flint-Mode':'test','Flint-Sandbox-ID':'sandbox_example'}});
+    return new Response(JSON.stringify({data:{merchant_id:'mer_example',created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',settings_id:'settings_example',settings_scope:'merchant',tax_identity:null,checkout:{default_delivery_methods:{mode:'all_active'}},version:2},request_id:`req_${'0'.repeat(26)}`}),{headers:{'Content-Type':'application/json','Flint-Mode':'test','Flint-Sandbox-ID':'sandbox_example'}});
   }});
   try{
     const restored=await client.settings.update({expected_version:1,customer_account:null},{apiKey:'flint_test_PLACEHOLDER',idempotencyKey:'example-clear-key'});

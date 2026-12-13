@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { auditedFetch, creationTypes } from '../../support/audit-transport.ts';
 import { consumeAppFeed, assertFreshRevocation } from '../../support/audit-feed.ts';
 import { Driver } from '../../support/driver.ts';
-import { Ledger } from '../../support/ledger.ts';
+import { Ledger, redactJournalResponse } from '../../support/ledger.ts';
 import { CredentialScanner } from '../../support/credential-scan.ts';
 import { writePrivateText } from '../../support/private-files.ts';
 import { API_ORIGIN } from '../../support/config.ts';
@@ -21,6 +21,23 @@ const identity = { schema_version: 1, run, app: 'accountA', sandbox: 'A' };
 const lines = (...entries: Record<string, unknown>[]) => entries.map(e => JSON.stringify({ ...identity, ...e }) + '\n').join('');
 function driver(dir: string): Driver { return new Driver(config(dir), {} as any, {} as any, { ledger: new Ledger(join(dir, 'ledger.json'), run) } as any); }
 
+test('journal keeps null URL fields and redacts filled-in ones', async () => temp(async dir => {
+  assert.deepEqual(redactJournalResponse({ order_id: 'ord_UNIT', line_items: [{ digital_delivery_url: null, tracking_url: null }] }),
+    { order_id: 'ord_UNIT', line_items: [{ digital_delivery_url: null, tracking_url: null }] });
+  assert.deepEqual(redactJournalResponse({ order_id: 'ord_UNIT', line_items: [{ digital_delivery_url: 'https://example.com/download?token=private', url: 'https://example.com/private' }] }),
+    { order_id: 'ord_UNIT', line_items: [{}] });
+  const ledger = new Ledger(join(dir, 'ledger.json'), '20000101T000000Z-00000000');
+  const fingerprint = 'f'.repeat(64);
+  ledger.state.actions['A:null-url'] = { key: 'k-null', fingerprint, operation: 'orders.create', args: [], sandbox: 'A', phase: 'known', response: { order_id: 'ord_UNIT', line_items: [{ digital_delivery_url: null }] } };
+  ledger.state.actions['A:filled-url'] = { key: 'k-filled', fingerprint, operation: 'orders.create', args: [], sandbox: 'A', phase: 'known', response: { order_id: 'ord_UNIT', line_items: [{ digital_delivery_url: 'https://example.com/download?token=private' }] } };
+  await ledger.save();
+  const saved = JSON.parse(await readFile(join(dir, 'ledger.json'), 'utf8'));
+  assert.equal(saved.actions['A:null-url'].responseNeedsReplay, false);
+  assert.deepEqual(saved.actions['A:null-url'].response.line_items, [{ digital_delivery_url: null }]);
+  assert.equal(saved.actions['A:filled-url'].responseNeedsReplay, true);
+  assert.deepEqual(saved.actions['A:filled-url'].response.line_items, [{}]);
+  assert.equal((await readFile(join(dir, 'ledger.json'), 'utf8')).includes('example.com/download'), false);
+}));
 test('audit preserves SDK responses and exports resource IDs without authentication authority', async () => temp(async dir => {
   const entries: Record<string, unknown>[] = [];
   const payload = { data: {supported_actions:[], customer_session_id: 'cses_PLACEHOLDER', customer_id: 'cus_PLACEHOLDER', secret: 'flint_cses_PLACEHOLDER', refresh_token: 'flint_cref_PLACEHOLDER', expires_at: '2000-02-01T00:00:00Z' } };
