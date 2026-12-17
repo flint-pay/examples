@@ -1,5 +1,7 @@
 # Webhook receiver
 
+> Start a new project with the standalone [Node.js order webhook receiver](https://github.com/flint-pay/node-webhook-receiver) repository. This copy remains available for existing links. Use the standalone setup instructions for HMAC signing. The current Flint CLI listener uses JWTs.
+
 A small server that receives Flint webhooks the way a production integration should. It verifies each delivery against the raw bytes, records the event once before it answers, does the work later from a local inbox with retries, finds events it missed, and shows you why a delivery failed so you can send it again.
 
 The example acts on one event, `order.paid`, and records a fulfillment for the order. Replace that handler with your own work.

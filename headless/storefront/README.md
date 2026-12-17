@@ -1,5 +1,7 @@
 # Headless storefront
 
+> Start a new project with the standalone [Node.js storefront with pickup and delivery](https://github.com/flint-pay/headless-storefront) repository. This copy remains available for existing links and cross-app tests.
+
 A merchant-owned store for a fictional coffee roaster, Cedar & Stone. It shows a catalog, a cart, and an embedded checkout that runs on your domain, with delivery or pickup, discount codes, gift cards, tips, saved cards, digital wallets, ACH debit, Affirm, and subscription signup. Flint hosts no part of the checkout.
 
 This example uses `@flintpay/node` 8.0.0-beta.19 and runs in test mode only.

@@ -1,5 +1,7 @@
 # Headless storefront (Next.js)
 
+> Start a new project with the standalone [Next.js embedded checkout](https://github.com/flint-pay/nextjs-headless-checkout) repository. This copy remains available for existing links and cross-app tests.
+
 The [headless storefront](../storefront/) rebuilt with the Next.js App Router. It is the same fictional coffee roaster, Cedar & Stone, with the same features: a catalog, a cart, and an embedded checkout on your domain with delivery or pickup, discount codes, gift cards (including the gift card check), tips, saved cards, digital wallets, ACH debit, Affirm, and subscription signup with free trials. It adds [loyalty](#loyalty): buyers earn beans on paid orders and spend them on rewards at checkout. Flint hosts no part of the checkout.
 
 This example uses `@flintpay/node` 8.0.0-beta.19 and runs in test mode only.

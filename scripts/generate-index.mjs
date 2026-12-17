@@ -27,18 +27,18 @@ export function updateIndex(source, manifests) {
   const first = source.indexOf(start);
   const last = source.indexOf(end);
   if (first === -1 || last < first || source.indexOf(start, first + start.length) !== -1 ||
-    source.indexOf(end, last + end.length) !== -1) throw new Error('README.md needs one ordered pair of example index markers.');
+    source.indexOf(end, last + end.length) !== -1) throw new Error('COMPATIBILITY.md needs one ordered pair of example index markers.');
   return source.slice(0, first) + renderIndex(manifests) + source.slice(last + end.length);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
     if (process.argv.length > 3 || (process.argv[2] && process.argv[2] !== '--check')) throw new Error('Use --check or no arguments.');
-    const source = readFileSync('README.md', 'utf8');
+    const source = readFileSync('COMPATIBILITY.md', 'utf8');
     const generated = updateIndex(source, discoverExamples());
     if (process.argv[2] === '--check') {
-      if (source !== generated) throw new Error('README index is stale. Run node scripts/generate-index.mjs.');
-      console.log('README index is current.');
-    } else { writeFileSync('README.md', generated); console.log('README index generated.'); }
-  } catch (error) { console.error(error.code ? 'README.md is required before generating the index.' : error.message); process.exitCode = 1; }
+      if (source !== generated) throw new Error('Compatibility index is stale. Run node scripts/generate-index.mjs.');
+      console.log('Compatibility index is current.');
+    } else { writeFileSync('COMPATIBILITY.md', generated); console.log('Compatibility index generated.'); }
+  } catch (error) { console.error(error.code ? 'COMPATIBILITY.md is required before generating the index.' : error.message); process.exitCode = 1; }
 }
