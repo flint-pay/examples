@@ -61,6 +61,16 @@ test('rejects manifest paths that can escape the checkout or inject CI commands'
   }
 });
 
+test('accepts an @flintpay/js pin that matches the package and rejects other packages', () => {
+  const manifest = fixture();
+  manifest.requires.flint_sdk = { package: '@flintpay/js', version: '0.1.0-beta.2' };
+  assert.doesNotThrow(() => validateManifest(manifest, manifest.id, { ...packageFixture(), dependencies: { '@flintpay/js': '0.1.0-beta.2' } }, 'FLINT_API_KEY=\n'));
+  assert.doesNotThrow(() => validateManifest(manifest, manifest.id, { ...packageFixture(), dependencies: { '@flintpay/js': '^0.1.0-beta.2' } }, 'FLINT_API_KEY=\n'));
+  assert.throws(() => validateManifest(manifest, manifest.id, packageFixture(), 'FLINT_API_KEY=\n'), /exact manifest pin/);
+  manifest.requires.flint_sdk = { package: 'stripe', version: '1.0.0' };
+  assert.throws(() => validateManifest(manifest, manifest.id, packageFixture(), 'FLINT_API_KEY=\n'), /@flintpay\/node or @flintpay\/js/);
+});
+
 test('rejects SDK drift, unlisted environment names, private guides and shared runtime dependencies', () => {
   const manifest = fixture();
   const packageJson = packageFixture();
