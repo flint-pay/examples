@@ -10,7 +10,7 @@
     "node": ">=24"
   },
   "status": "beta",
-  "status_note": "Uses @flintpay/js 0.1.0.",
+  "status_note": "Uses @flintpay/js 0.1.0-beta.2.",
   "guides": [
     {
       "title": "Embedded checkout",
@@ -24,7 +24,7 @@
   "requires": {
     "flint_sdk": {
       "package": "@flintpay/js",
-      "version": "0.1.0"
+      "version": "0.1.0-beta.2"
     },
     "stripe_js": false,
     "stripe_test_mode": true,

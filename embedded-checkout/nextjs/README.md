@@ -12,7 +12,7 @@ A Buy button on your own page that opens Flint's checkout, learns how it ended, 
 
 The API key stays on the server. The browser calls only this app's route, and Flint's checkout opens in its own tab, where the buyer pays by card, Apple Pay, Google Pay, Affirm, or ACH debit.
 
-This example uses `@flintpay/js` 0.1.0 and runs in test mode only.
+This example uses `@flintpay/js` 0.1.0-beta.2 and runs in test mode only.
 
 ## Requirements
 

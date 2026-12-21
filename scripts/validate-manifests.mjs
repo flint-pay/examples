@@ -105,7 +105,9 @@ export function validateManifest(manifest, id, packageJson, environmentSource) {
     requireCondition(manifest.covers.length > 0, 'An e2e harness must cover examples.');
   } else requireCondition(manifest.covers === undefined, 'covers is only supported for kind e2e.');
   const sdk = packageJson.dependencies?.[needs.flint_sdk.package] ?? packageJson.devDependencies?.[needs.flint_sdk.package];
-  requireCondition(sdk === needs.flint_sdk.version, 'The package SDK dependency must match the exact manifest pin.');
+  const { package: sdkPackage, version: sdkVersion } = needs.flint_sdk;
+  requireCondition(sdk === sdkVersion || (sdkPackage === '@flintpay/js' && sdk === `^${sdkVersion}`),
+    'The package SDK dependency must match the exact manifest pin or use it as the lower bound for @flintpay/js.');
   for (const name of ['check', 'test']) requireCondition(typeof packageJson.scripts?.[name] === 'string', `Package script ${name} is required.`);
   const dependencies = { ...packageJson.dependencies, ...packageJson.devDependencies };
   requireCondition(Object.values(dependencies).every((version) => typeof version === 'string' && !/^(?:workspace:|link:|file:)/.test(version)),
