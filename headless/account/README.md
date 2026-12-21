@@ -1,5 +1,7 @@
 # Headless customer account
 
+> Start a new project with the standalone [Customer account portal](https://github.com/flint-pay/customer-account-portal) repository. This copy remains available for existing links and cross-app tests.
+
 A customer account that runs on your own origin. Buyers sign in with your login, and every page, form, and payment is served by this app. The browser never calls Flint. The app talks to Flint from its server with the published `@flintpay/node` SDK and loads Stripe.js from Stripe for card entry.
 
 The store is Cedar & Stone, a fictional coffee roaster in Austin. Emails that Flint sends show your sandbox's business name, which can differ.

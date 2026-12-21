@@ -1,0 +1,133 @@
+[
+  {
+    "repo": "nextjs-ecommerce-starter",
+    "title": "Next.js ecommerce starter template",
+    "description": "Next.js ecommerce template with product variants, a shopping cart and Flint hosted checkout. Deploy a print store on Vercel and keep an eligible Stripe account when you go live.",
+    "task": "Start with a print shop, choose a size and add two prints to one cart.",
+    "guide": "shops#build-your-own-cart",
+    "topics": [
+      "nextjs",
+      "ecommerce-template",
+      "shopping-cart",
+      "hosted-checkout",
+      "vercel",
+      "typescript",
+      "flint-pay",
+      "stripe"
+    ]
+  },
+  {
+    "repo": "lovable-ecommerce-starter",
+    "title": "Sell physical products with Lovable",
+    "description": "Build a Lovable store without Shopify. Sell physical products with a ready-to-use prompt, a React storefront and a shopping cart hosted by Flint Pay.",
+    "task": "Use a working mug shop and a prompt to add products to a Lovable site.",
+    "guide": "shops",
+    "topics": [
+      "lovable",
+      "lovable-dev",
+      "ecommerce",
+      "physical-products",
+      "shopping-cart",
+      "hosted-checkout",
+      "flint-pay"
+    ]
+  },
+  {
+    "repo": "framer-ecommerce",
+    "title": "Framer ecommerce component",
+    "description": "Add ecommerce to a Framer site with a React component. Show stock, link to a Flint Pay cart and keep an eligible Stripe account when you go live.",
+    "task": "Drop a product list into Framer and show which items have sold out.",
+    "guide": "shops",
+    "topics": [
+      "framer",
+      "framer-component",
+      "ecommerce",
+      "react",
+      "shopping-cart",
+      "inventory",
+      "flint-pay",
+      "stripe"
+    ]
+  },
+  {
+    "repo": "webflow-ecommerce",
+    "title": "Webflow shopping cart embed",
+    "description": "Add a shopping cart to Webflow without switching to Webflow Ecommerce. Paste one HTML embed to show in-stock products and send buyers to Flint Pay checkout.",
+    "task": "Keep your Webflow design and add product links and a cart with a Code Embed.",
+    "guide": "shops",
+    "topics": [
+      "webflow",
+      "webflow-ecommerce",
+      "ecommerce",
+      "shopping-cart",
+      "html",
+      "javascript",
+      "flint-pay"
+    ]
+  },
+  {
+    "repo": "nextjs-headless-checkout",
+    "title": "Next.js embedded checkout with Stripe Elements",
+    "description": "Build a headless checkout in Next.js with Stripe Elements and Flint Pay. Let buyers apply discounts, redeem loyalty points and pay on your own site.",
+    "task": "Let customers redeem rewards and pay on your own Next.js checkout page.",
+    "guide": "headless-checkout",
+    "topics": [
+      "nextjs",
+      "headless-checkout",
+      "stripe-elements",
+      "app-router",
+      "loyalty",
+      "typescript",
+      "flint-pay"
+    ]
+  },
+  {
+    "repo": "headless-storefront",
+    "title": "Node.js storefront for pickup and delivery",
+    "description": "Build a headless storefront with Node.js and Hono. Offer local pickup, delivery, gift card redemption and subscriptions with Flint Pay and Stripe Elements.",
+    "task": "Offer pickup, delivery and subscriptions in a coffee store built with Hono.",
+    "guide": "headless-storefront",
+    "topics": [
+      "headless-commerce",
+      "storefront",
+      "nodejs",
+      "hono",
+      "local-pickup",
+      "subscriptions",
+      "stripe-elements",
+      "flint-pay"
+    ]
+  },
+  {
+    "repo": "customer-account-portal",
+    "title": "Customer portal for orders and subscriptions",
+    "description": "Build a customer portal for order tracking, returns and subscriptions with Node.js and Flint Pay. Let buyers pay invoices and manage orders on your own site.",
+    "task": "Let buyers track a delivery, pay an invoice or update a subscription after checkout.",
+    "guide": "headless-customer-accounts",
+    "topics": [
+      "customer-portal",
+      "order-tracking",
+      "subscriptions",
+      "invoices",
+      "nodejs",
+      "typescript",
+      "flint-pay"
+    ]
+  },
+  {
+    "repo": "node-webhook-receiver",
+    "title": "Node.js webhooks for paid orders",
+    "description": "Handle paid order webhooks in Node.js without fulfilling the same order twice. Verify Flint Pay signatures, retry failed deliveries and recover missed orders.",
+    "task": "Record a paid order once, even if the webhook arrives twice.",
+    "guide": "webhooks",
+    "topics": [
+      "nodejs",
+      "webhooks",
+      "webhook-receiver",
+      "order-fulfillment",
+      "sqlite",
+      "typescript",
+      "flint-pay"
+    ]
+  }
+]
