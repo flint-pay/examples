@@ -24,7 +24,7 @@
   "requires": {
     "flint_sdk": {
       "package": "@flintpay/node",
-      "version": "8.0.0-beta.19"
+      "version": "9.0.0-beta.1"
     },
     "stripe_js": true,
     "stripe_test_mode": true,
