@@ -6,7 +6,7 @@ A small server that receives Flint webhooks the way a production integration sho
 
 The example acts on one event, `order.paid`, and records a fulfillment for the order. Replace that handler with your own work.
 
-This example uses `@flintpay/node` 9.0.0-beta.1, so names and shapes can still change. It runs in test mode only.
+This example uses `@flintpay/node` 9.0.0-beta.2, so names and shapes can still change. It runs in test mode only.
 
 ## What it shows
 
