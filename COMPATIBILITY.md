@@ -4,7 +4,7 @@ For new projects, choose a [standalone repository](README.md). The four copies h
 
 ## Before you start
 
-- The server examples use the `@flintpay/node` 8.0.0-beta.19 SDK, pinned to an exact version, and every example pins the same one. Beta means method and field names can still change before 8.0.0 is final.
+- The server examples use the `@flintpay/node` 9.0.0-beta.1 SDK, pinned to an exact version, and every example pins the same one. Beta means method and field names can still change.
 - Every example runs in test mode only. Use a sandbox test key (`flint_test_...`) and Stripe test cards. The apps refuse live keys, and no money moves.
 - Each example needs a Flint sandbox with payments set up. The `README.md` in each example lists its requirements, the sandbox settings it changes, and the capabilities it can use. An example that needs something your sandbox does not have, such as ACH debit or Affirm, says so and stays usable without it.
 - Node.js 24 or later.
