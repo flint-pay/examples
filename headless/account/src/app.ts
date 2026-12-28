@@ -25,7 +25,7 @@ import {securityHeaders} from './security/headers.ts';
 import {RateLimiter} from './security/rate-limit.ts';
 import {returnPath} from './security/paths.ts';
 import {resourceHint} from './security/hints.ts';
-import {text,required,id,bool,code,email,object,giftRecipient} from './security/input.ts';
+import {text,required,id,bool,code,email,object,giftRecipient,approvedMoney} from './security/input.ts';
 import {createHash} from 'node:crypto';
 import {validProof} from './flint/gift-challenge.ts';
 import {logRequest,logLaunchInvalid} from './security/log.ts';
@@ -259,12 +259,13 @@ export function createApp(deps:Dependencies){
     }
     const seen=new Set<string>();
     const lines:ReturnLineItemInput[]=(raw as unknown[]).map(value=>{
-      const row=object(value),lineId=id(row.order_line_item_id),fulfillmentId=id(row.fulfillment_id),quantity=required(row.requested_quantity,20),reason=id(row.return_reason_id),key=`${lineId}:${fulfillmentId}`;
+      const row=object(value),lineId=id(row.order_line_item_id),fulfillmentId=id(row.fulfillment_id),rawQuantity=required(row.requested_quantity,20),reason=id(row.return_reason_id),key=`${lineId}:${fulfillmentId}`;
+      const quantity=/^\d+$/.test(rawQuantity)?Number(rawQuantity):NaN;
       const eligible=data.eligibility.line_items.find(line=>line.order_line_item_id===lineId&&line.fulfillment_id===fulfillmentId);
-      if(seen.has(key)||!eligible||!eligible.can_buyer_request||eligible.eligibility.status==='ineligible'||!/^\d+$/.test(quantity)||BigInt(quantity)<1n||BigInt(quantity)>BigInt(eligible.eligibility.eligible_quantity)||!data.reasons.some(r=>r.return_reason_id===reason))throw new LocalError('RETURN_SELECTION_INVALID');
+      if(seen.has(key)||!eligible||!eligible.can_buyer_request||eligible.eligibility.status==='ineligible'||!Number.isSafeInteger(quantity)||quantity<1||quantity>eligible.eligibility.eligible_quantity||!data.reasons.some(r=>r.return_reason_id===reason))throw new LocalError('RETURN_SELECTION_INVALID');
       const buyerNote=row.buyer_note?text(row.buyer_note,500):undefined;
       if(data.reasons.find(r=>r.return_reason_id===reason)?.is_note_required&&!buyerNote)throw new LocalError('RETURN_REASON_NOTE_REQUIRED');
-      seen.add(key);return {order_line_item_id:lineId,fulfillment_id:fulfillmentId,requested_quantity:counter(quantity),return_reason_id:reason,buyer_note:buyerNote};
+      seen.add(key);return {order_line_item_id:lineId,fulfillment_id:fulfillmentId,requested_quantity:quantity,return_reason_id:reason,buyer_note:buyerNote};
     });
     if(!lines.length)throw new LocalError('RETURN_SELECTION_REQUIRED');
     const created=await mutate(c,'create-return',`order:${orderId}`,{order_id:orderId,line_items:lines},opts=>client.me.createReturn({order_id:orderId,line_items:lines},opts));flash(c,'return_requested');return finish(c,`/returns/${created.return_id}`,{return:project('return',created)});
@@ -358,12 +359,17 @@ export function createApp(deps:Dependencies){
     try{
       let payInput:PayInput|undefined;
       if(kind==='submit'){
-        const body=c.get('body'),approved=object(body.approved_outstanding_money),amount=typeof approved.amount==='number'?String(approved.amount):required(approved.amount,30),currency=required(approved.currency,3);
-        if(!/^\d+$/.test(amount)||!Number.isSafeInteger(Number(amount))||!/^[A-Z]{3}$/.test(currency))throw new LocalError('INVALID_INPUT');
+        const body=c.get('body');
+        const outstanding=approvedMoney(body.approved_outstanding_money);
         let credential:PayInput['credential'];if(body.credential){const value=object(body.credential),kind=value.kind;if(kind!=='confirmation_token'&&kind!=='payment_method_token'&&kind!=='saved_payment_method')throw new LocalError('INVALID_INPUT');credential={kind,value:required(value.value,2048)};}
         const collection=body.approved_collection_kind;if(collection!=='processor'&&collection!=='settlement')throw new LocalError('INVALID_INPUT');
-        let giftMoney:PayInput['approved_gift_card_money'];if(body.approved_gift_card_money){const value=object(body.approved_gift_card_money),giftAmount=typeof value.amount==='number'?String(value.amount):required(value.amount,30),giftCurrency=required(value.currency,3);if(!/^\d+$/.test(giftAmount)||!Number.isSafeInteger(Number(giftAmount))||!/^[A-Z]{3}$/.test(giftCurrency))throw new LocalError('INVALID_INPUT');giftMoney={amount:Number(giftAmount),currency:giftCurrency};}
-        payInput={approved_outstanding_money:{amount:Number(amount),currency},approved_collection_kind:collection,approved_order_revision:body.approved_order_revision===undefined?undefined:counter(body.approved_order_revision),approved_gift_card_money:giftMoney,credential};
+        payInput={
+          approved_outstanding_money:outstanding,
+          approved_collection_kind:collection,
+          approved_order_revision:body.approved_order_revision===undefined?undefined:counter(body.approved_order_revision),
+          approved_gift_card_money:body.approved_gift_card_money?approvedMoney(body.approved_gift_card_money):undefined,
+          credential,
+        };
       }
       const result=kind==='submit'?await engine.start(record.checkout_ref,payInput!,nonce(c)):kind==='resume'?await engine.resume(record.checkout_ref,nonce(c)):kind==='cancel'?await engine.cancel(record.checkout_ref):await engine.status(record.checkout_ref);
       return c.json(await engine.view(record,result));

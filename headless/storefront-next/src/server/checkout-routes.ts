@@ -2,7 +2,7 @@ import {counter} from './security/money.ts';
 import 'server-only';
 import {FlintError} from '@flintpay/sdk';
 import type {CreateCheckoutSessionCustomerVerificationRequest,CreateCustomerAddressRequest,DeliveryAddressInput,OrderTaxLocationFullAddressInput,UpdateCustomerAddressRequest} from '@flintpay/sdk';
-import {LocalError,condition,facts} from './flint/errors.ts';
+import {LocalError,condition} from './flint/errors.ts';
 import type {Quote,Details} from './flint/checkouts.ts';
 import {applyContact} from './flint/checkouts.ts';
 import {validProof} from './flint/gift-challenge.ts';
@@ -74,8 +74,8 @@ export const postVerification=job(async ctx=>{
 
 /** Flint refuses a code request or a saved-card confirmation with shared codes; the channel and purpose tell the cases apart. */
 function verificationRefusal(error:unknown,{confirming,channel,purpose}:{confirming:boolean;channel:string;purpose:string}){
-  if(condition(error)!=='ACTION_NOT_ALLOWED')return error;
-  const reason=facts(error).reason;
+  if(!(error instanceof FlintError)||error.code!=='ACTION_NOT_ALLOWED')return error;
+  const reason=error.details[0]?.reason;
   if(purpose==='identify_customer'){
     // Flint offers this code only while the order has no customer and the credential acts for none.
     if(reason==='already_applied')return new LocalError('LOYALTY_SIGN_IN_REQUIRED',409);

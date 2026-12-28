@@ -125,11 +125,6 @@ export async function runClientAction(action, hooks) {
   }
 }
 
-/** @param {Money | null | undefined} money */
-function minorNumber(money) {
-  return money ? Number(money.amount) : 0;
-}
-
 /**
  * @param {Record<string, any> | undefined} options
  * @param {boolean} saving
@@ -175,7 +170,7 @@ export async function createStripePayment(options) {
   const setupMode = guidance.mode === 'setup';
   const subscription = options.kind === 'subscription';
   let saving = false;
-  let amountMinor = minorNumber(options.amount ?? guidance.amount_money);
+  let amountMinor = (options.amount ?? guidance.amount_money)?.amount ?? 0;
   const types = guidance.payment_method_types.filter((type) => !(options.excludeAffirm && type === 'affirm'));
 
   // The Payment and Express Checkout Elements share one explicit method selection. Stripe rejects wallet
@@ -327,8 +322,8 @@ export async function createStripePayment(options) {
 
     /** @param {Money | null} money */
     updateAmount(money) {
-      if (setupMode || !money || Number(money.amount) <= 0) return;
-      amountMinor = minorNumber(money);
+      if (setupMode || !money || money.amount <= 0) return;
+      amountMinor = money.amount;
       paymentElements.update({ amount: amountMinor });
       walletElements?.update({ amount: amountMinor });
       messaging?.update({ amount: amountMinor });

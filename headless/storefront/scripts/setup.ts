@@ -10,7 +10,7 @@ import {createAuth} from '../src/flint/auth.ts';
 import type {Auth} from '../src/flint/auth.ts';
 import {preflight} from '../src/flint/preflight.ts';
 import {Store} from '../src/store/db.ts';
-import {facts,unknownOutcome} from '../src/flint/errors.ts';
+import {unknownOutcome} from '../src/flint/errors.ts';
 
 export const catalogProducts=[
   {slug:'house-blend',name:'House blend coffee, 12 oz',product_type:'physical',amount:1800},
@@ -101,11 +101,8 @@ export async function setup(args:string[]=process.argv.slice(2)){
     if(last&&last.checked_at>Date.now()-24*60*60_000){ach=!!last.ach;tax=!!last.tax;}
     if(check){
       console.info('Readiness probes create a $2.00 ACH payment intent and a service order, then cancel or close them.');
-      ach=await probe(store,'ach',key=>client.paymentIntents.create({amount_money:{amount:200,currency:'USD'},payment_options:['ach_debit'],transaction_purpose:'goods',metadata:{example_probe:'true'}},auth.merchant(key)),response=>{
-        if(typeof response.payment_intent_id!=='string'||!response.payment_intent_id)throw new Error('Missing payment intent ID');
-        return response.payment_intent_id;
-      },(id,key)=>client.paymentIntents.cancel(id,{cancellation_reason:'abandoned'},auth.merchant(key)),error=>error.code==='PAYMENT_OPTION_UNAVAILABLE');
-      tax=await probe(store,'tax',key=>client.orders.create({line_items:[{type:'custom',name:'Automatic tax readiness probe',tax:{line_item_tax_category:'services'},fulfillment:{requirement:'none'},unit_price_money:{amount:200,currency:'USD'},quantity:1}],tax:{enabled:true},metadata:{example_probe:'true'}},auth.merchant(key)),response=>response.order_id,(id,key)=>client.orders.close(id,{},auth.merchant(key)),error=>error.code==='ACTION_NOT_ALLOWED'&&facts(error).reason==='configuration_required');
+      ach=await probe(store,'ach',key=>client.paymentIntents.create({amount_money:{amount:200,currency:'USD'},payment_options:['ach_debit'],transaction_purpose:'goods',metadata:{example_probe:'true'}},auth.merchant(key)),response=>response.payment_intent_id,(id,key)=>client.paymentIntents.cancel(id,{cancellation_reason:'abandoned'},auth.merchant(key)),error=>error.code==='PAYMENT_OPTION_UNAVAILABLE');
+      tax=await probe(store,'tax',key=>client.orders.create({line_items:[{type:'custom',name:'Automatic tax readiness probe',tax:{line_item_tax_category:'services'},fulfillment:{requirement:'none'},unit_price_money:{amount:200,currency:'USD'},quantity:1}],tax:{enabled:true},metadata:{example_probe:'true'}},auth.merchant(key)),response=>response.order_id,(id,key)=>client.orders.close(id,{},auth.merchant(key)),error=>error.code==='ACTION_NOT_ALLOWED'&&error.details[0]?.reason==='configuration_required');
       store.run('INSERT OR REPLACE INTO setup_readiness VALUES(?,?,?,?,?)',ready.sandboxId,Number(ach),Number(affirm),Number(tax),Date.now());
     }
     const key=(resource:string)=>deterministicKey(ready.sandboxId,resource);

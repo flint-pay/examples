@@ -20,7 +20,6 @@ import type {
   CustomerDeletionRequest,
   CustomerEmailPreferences,
   EmailChangeRequest,
-  EmailPreferenceLink,
   BuyerFulfillment as Fulfillment,
   Money,
   BuyerOrder as Order,
@@ -32,40 +31,21 @@ import type {
   BuyerReturnEligibilityPreview,
   ReturnReason,
   BuyerReturn as Return,
-  StripeClientSetupStripe,
-  StripePaymentClientAction,
   BuyerSubscription as Subscription,
 } from '@flintpay/sdk';
 
 export type {
   BuyerAction,
   BuyerCapabilities,
-  BuyerCreditNote,
   BuyerFulfillmentEvent,
   BuyerGiftCard,
-  BuyerGiftCardTransaction,
   BuyerInvoice,
-  BuyerRefund,
-  BuyerSubscriptionPaymentRetry,
-  Customer,
-  CustomerAddress,
-  CustomerDeletionRequest,
-  CustomerEmailPreferences,
-  EmailChangeRequest,
-  EmailPreferenceLink,
   Fulfillment,
   Money,
   Order,
-  OrderPaymentAttempt,
-  Package,
-  PaymentCollection,
   PaymentIntent,
   PaymentMethod,
-  BuyerReturnEligibilityPreview,
-  ReturnReason,
   Return,
-  StripeClientSetupStripe,
-  StripePaymentClientAction,
   Subscription,
 };
 
@@ -338,12 +318,6 @@ export interface GiftChallengeView {
   expires_in_seconds: number;
 }
 
-export interface GiftChallengeRequest {
-  challenge_id: string;
-  gift_card_code: string;
-  proof: string;
-}
-
 export interface GiftChallengeBoot {
   origin: string;
   slow_after_ms: 60000;
@@ -357,11 +331,6 @@ export interface GiftPayBoot {
   challenge: GiftChallengeBoot;
   copy: Record<string, string>;
 }
-
-export type GiftApplyResponse =
-  | { redirect: string }
-  | { gift_challenge: GiftChallengeView }
-  | { error: PageError };
 
 /** The engine's nextStep result, with the bank_processing refinement. */
 export type PaymentNext =
@@ -463,18 +432,6 @@ export interface PaymentState {
   notices?: string[];
 }
 
-export interface PaymentJobError {
-  kind: AppErrorKind;
-  code?: string;
-  message_key?: string;
-  request_id?: string;
-}
-
-/** Response of POST submit, POST resume, GET attempt. */
-export type PaymentJobResponse =
-  | { state: PaymentState; next: PaymentNext; client_action?: import('../flint/projection.ts').BrowserClientAction }
-  | { error: PaymentJobError; state?: PaymentState; next?: PaymentNext };
-
 export interface InvoicePaySummary {
   invoice: Pick<
     BuyerInvoice,
@@ -504,25 +461,6 @@ export interface PaymentPageData {
   state: PaymentState | null;
   /** True on the provider return route (/pay/return). */
   returned?: boolean;
-}
-
-/** Request body of POST submit. */
-export interface PaymentSubmitRequest {
-  /** Omitted only when the order needs no new credential. */
-  credential?: {
-    kind: 'confirmation_token' | 'payment_method_token' | 'saved_payment_method';
-    value: string;
-  };
-  approved_outstanding_money: Money;
-  approved_collection_kind: 'processor' | 'settlement';
-  approved_order_revision?: number;
-  approved_gift_card_money?: Money;
-}
-
-/** Response of POST /payment-methods/new/setup. */
-export interface CardSetupResponse {
-  payment_method: Pick<PaymentMethod, 'payment_method_id' | 'status'>;
-  client_setup: { stripe: StripeClientSetupStripe };
 }
 
 // ---------------------------------------------------------------------------

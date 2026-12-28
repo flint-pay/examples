@@ -3,7 +3,22 @@
 // only the fields a view uses, so the app can pass the SDK objects through.
 // Everything is optional where the Flint schema marks it optional.
 
-export type Money = { amount: number; currency: string };
+import type { Money, Product, ProductVariant as Variant, SubscriptionPlan as Plan, SubscriptionPlanLineItem } from '@flintpay/sdk';
+
+export type { Money };
+export type ProductVariant = Pick<Variant, 'variant_id' | 'name' | 'is_available_for_sale' | 'unit_price_money' | 'selected_options'>;
+export type CatalogItem = {
+  slug: string;
+  product: Pick<Product, 'product_id' | 'name' | 'description' | 'product_type' | 'price_range'>;
+  variants: ProductVariant[];
+};
+
+export type SubscriptionPlan = Pick<Plan,
+  'subscription_plan_id' | 'name' | 'description' | 'currency' | 'billing_interval' | 'billing_interval_count' | 'trial_period_days'
+> & {
+  line_items?: Pick<SubscriptionPlanLineItem, 'quantity' | 'unit_price_money'>[];
+};
+export type PlanItem = { slug: string; plan: SubscriptionPlan };
 
 export interface GiftChallengeView {
   challenge_id: string;
@@ -11,12 +26,6 @@ export interface GiftChallengeView {
   session_tag: string;
   reason: 'proof_required' | 'proof_rejected';
   expires_in_seconds: number;
-}
-
-export interface GiftChallengeRequest {
-  challenge_id: string;
-  gift_card_code: string;
-  proof: string;
 }
 
 export interface GiftChallengeBoot {
@@ -65,46 +74,6 @@ export type PageContext<D = Record<string, unknown>> = {
   /** Current path with query, used for the account menu and sign-in links. */
   path?: string;
 };
-
-export type FlintImage = { url: string; alt?: string };
-
-export type ProductVariant = {
-  variant_id: string;
-  name?: string;
-  sku?: string;
-  is_available_for_sale?: boolean;
-  unit_price_money: Money | null;
-  selected_options?: { option_name: string; value: string }[];
-  metadata?: Record<string, string>;
-};
-
-export type Product = {
-  product_id: string;
-  name: string;
-  description?: string;
-  product_type: string;
-  is_available_for_sale?: boolean;
-  price_range?: { min_unit_price_money: Money | null; max_unit_price_money: Money | null } | null;
-  metadata?: Record<string, string>;
-};
-
-export type CatalogItem = { slug: string; product: Product; variants: ProductVariant[] };
-
-export type SubscriptionPlan = {
-  subscription_plan_id: string;
-  name: string;
-  description?: string;
-  currency: string;
-  billing_interval: string;
-  billing_interval_count: number;
-  trial_period_days?: number;
-  setup_fee_money?: Money | null;
-  contract_term_months?: number;
-  early_termination_fee_money?: Money | null;
-  line_items?: { quantity: number; unit_price_money?: Money | null }[];
-};
-
-export type PlanItem = { slug: string; plan: SubscriptionPlan };
 
 export type CartLine = {
   line_id: string;
@@ -431,10 +400,6 @@ export type CheckoutState = {
 };
 
 export type CheckoutData = { state: CheckoutState };
-
-export type GiftApplyResponse =
-  | { state: CheckoutState; gift_challenge?: GiftChallengeView }
-  | { error: PageError; state?: CheckoutState };
 
 export type CompleteData = {
   state: CheckoutState;

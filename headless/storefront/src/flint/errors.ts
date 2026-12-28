@@ -6,10 +6,6 @@ export class LocalError extends Error {
 }
 export function errorStatus(error:unknown):number{return error instanceof FlintError ? error.code==='invalid_input'?400:error.status??503 : error instanceof LocalError ? error.status : 500;}
 export function unknownOutcome(error:unknown):boolean{return error instanceof FlintError?error.outcome==='unknown':!(error instanceof LocalError);}
-export function errorDetails(error:FlintError){
-  const body=error.error as {details?:Record<string,unknown>[]}|undefined;
-  return Array.isArray(body?.details)?body.details:[];
-}
 
 /** Where an error came from, for conditions whose public code is shared by several refusals. */
 export type ErrorScope='payment'|'verification'|'delivery';
@@ -19,15 +15,6 @@ export function scopeOfPath(path:string):ErrorScope|undefined{
   if(/\/(delivery\/quote|delivery\/select|pickup-locations)$/.test(path))return 'delivery';
 }
 
-type Facts={detail?:string;reason?:string;param?:string;resource_type?:string};
-const text=(value:unknown)=>typeof value==='string'?value:undefined;
-/** The first detail of a Flint error: its detail code, reason, request field and resource type. */
-export function facts(error:unknown):Facts{
-  if(!(error instanceof FlintError))return {};
-  const first=errorDetails(error)[0];
-  return {detail:text(first?.code),reason:text(first?.reason),param:text(first?.param)??error.param,resource_type:text(first?.resource_type)};
-}
-
 /**
  * The condition a Flint error stands for, under the names this app's copy and flows use.
  * Flint publishes shared codes (VERSION_CONFLICT, ACTION_NOT_ALLOWED, ...) and tells refusals apart by
@@ -35,7 +22,7 @@ export function facts(error:unknown):Facts{
  */
 export function condition(error:unknown,scope?:ErrorScope):string|undefined{
   if(!(error instanceof FlintError))return error&&typeof error==='object'&&'code'in error&&typeof error.code==='string'?error.code:undefined;
-  const {detail,reason,param,resource_type}=facts(error);
+  const {code:detail,reason,param=error.param,resource_type}=error.details[0]??{};
   switch(error.code){
     case 'VERSION_CONFLICT':return param==='expected_delivery_selection_id'?'DELIVERY_SELECTION_CHANGED':param?.startsWith('replace_')?error.code:'ORDER_CHANGED_REFRESH_REQUIRED';
     case 'LIMIT_EXCEEDED':return scope==='payment'&&error.status===409?'GIFT_CARD_INSUFFICIENT_VALUE':error.code;
@@ -75,7 +62,7 @@ export function condition(error:unknown,scope?:ErrorScope):string|undefined{
 /** True when Flint refused the checkout credential because its session has ended. */
 export function sessionEnded(error:unknown):boolean{
   if(!(error instanceof FlintError))return false;
-  const {reason}=facts(error);
+  const reason=error.details[0]?.reason;
   return error.code==='INVALID_CREDENTIAL'&&(reason==='unknown'||reason==='session_ended')||condition(error)==='CHECKOUT_SESSION_NOT_OPEN';
 }
 export function appError(error:unknown,scope?:ErrorScope):AppError {

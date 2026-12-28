@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { copy, fill } from '@/shared/copy.ts';
-import { planBilling, plain, priceLabel, productKicker } from '@/shared/catalog.ts';
+import { planBilling, priceLabel, productKicker } from '@/shared/catalog.ts';
 import type { CatalogItem, PlanItem } from '@/shared/types.ts';
 import { pageVisitor } from '@/server/session.ts';
 import { howItWorks } from '@/shared/loyalty.ts';
@@ -20,8 +20,8 @@ export default async function HomePage({ searchParams }: Props) {
   let failed = false;
   try {
     const loaded = await rt.catalog.read();
-    products = plain(loaded.products);
-    plans = plain(loaded.plans);
+    products = loaded.products;
+    plans = loaded.plans;
   } catch (error) {
     console.error(error);
     failed = true;

@@ -1,6 +1,12 @@
 import { FlintError, type WebhookEventRecord } from '@flintpay/sdk';
 import { runtime } from '@/server/runtime.ts';
 
+// On a version mismatch the SDK has verified the signature, event ID and type.
+// Deliveries queued under version 1 carry the resource ID directly in data.
+function queuedV1(event: unknown): event is Pick<WebhookEventRecord, 'webhook_event_id' | 'event_type' | 'mode' | 'data'> & { payload_version: 1 } {
+  return event instanceof Object && 'payload_version' in event && event.payload_version === 1;
+}
+
 // Optional. The checkout never waits for webhooks; a verified order.paid adds a line to the confirmation,
 // and checkout_session.invalidated marks the session for replacement on the next read.
 export async function POST(request: Request) {
@@ -8,19 +14,17 @@ export async function POST(request: Request) {
   if (!config.webhookSecret) return new Response(null, { status: 404 });
   const raw = new Uint8Array(await request.arrayBuffer());
   if (raw.byteLength > 65536) return Response.json({ error: 'too_large' }, { status: 413 });
-  let event: WebhookEventRecord;
+  let event;
   try {
     event = await client.with(auth.merchant()).webhooks.verify(raw, request.headers, { secret: config.webhookSecret });
   } catch (error) {
     if (!(error instanceof FlintError)) throw error;
     if (error.code === 'webhook_invalid') return Response.json({ error: 'invalid_signature' }, { status: 400 });
-    const original = error.error as WebhookEventRecord | undefined;
-    if (error.code !== 'webhook_version_mismatch' || original?.payload_version !== 1) return new Response(null, { status: 500 });
-    event = original;
+    if (error.code !== 'webhook_version_mismatch' || !queuedV1(error.error)) return new Response(null, { status: 500 });
+    event = error.error;
   }
   if (event.mode !== 'test') return Response.json({ error: 'invalid_mode' }, { status: 400 });
   const { webhook_event_id: eventId, event_type: type, data } = event;
-  // Events queued before payload version 2 keep the ID in data.
   const resource = (event.payload_version === 1 ? data : data?.object) as Record<string, unknown> | undefined;
   const objectId = resource?.[`${type.split('.')[0]}_id`];
   store.transaction(() => {

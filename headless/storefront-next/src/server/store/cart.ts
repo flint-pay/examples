@@ -47,7 +47,7 @@ export class Carts {
       const seen=new Set<string>();
       while(cart?.merged_into&&!seen.has(cart.cart_id)){seen.add(cart.cart_id);cart=this.store.get<Cart>('SELECT * FROM carts WHERE cart_id=?',cart.merged_into);}
       if(!cart)return;
-      for(const item of order.line_items){const line=this.lines(cart).find(line=>line.variant_id===item.variant_id);if(!line)continue;const remaining=line.quantity-Number(item.quantity);if(remaining>0)this.store.run('UPDATE cart_lines SET quantity=? WHERE line_id=?',remaining,line.line_id);else this.store.run('DELETE FROM cart_lines WHERE line_id=?',line.line_id);}
+      for(const item of order.line_items){const line=this.lines(cart).find(line=>line.variant_id===item.variant_id);if(!line)continue;const remaining=line.quantity-item.quantity;if(remaining>0)this.store.run('UPDATE cart_lines SET quantity=? WHERE line_id=?',remaining,line.line_id);else this.store.run('DELETE FROM cart_lines WHERE line_id=?',line.line_id);}
       if(!this.lines(cart).length)this.store.run("UPDATE carts SET status='checked_out' WHERE cart_id=?",cart.cart_id);
       this.store.run('UPDATE checkouts SET cart_finalized=1 WHERE checkout_ref=?',checkoutRef);
       this.store.run("UPDATE checkouts SET cart_dirty=1 WHERE cart_id=? AND status='open' AND checkout_ref<>?",cart.cart_id,checkoutRef);

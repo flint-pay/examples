@@ -2,7 +2,7 @@ import type {Flint,ExpandedPaymentIntentSummary,Money,Order,OrderPaymentAttempt,
 import {FlintError} from '@flintpay/sdk';
 import {createHash} from 'node:crypto';
 import type {Auth} from '../flint/auth.ts';
-import {errorDetails,LocalError,condition,unknownOutcome,sessionEnded} from '../flint/errors.ts';
+import {LocalError,condition,unknownOutcome,sessionEnded} from '../flint/errors.ts';
 import {Store} from '../store/db.ts';
 import type {CheckoutRecord,ActionRecord} from '../store/db.ts';
 import {moneyEqual,restoreAmount} from '../security/money.ts';
@@ -33,7 +33,8 @@ export function acceptedAllocation(order:Order):OrderGiftCardAllocationAcceptanc
   const estimate=order.gift_card_estimate;
   if(!order.gift_cards?.length)return undefined;
   if(!estimate?.can_pay||estimate.gift_card_money.currency!=='USD'||estimate.processor_money.currency!=='USD'||estimate.gift_cards.some(card=>card.amount_money.currency!=='USD'))throw new LocalError('GIFT_CARD_ALLOCATION_CHANGED',409);
-  return {order_version:estimate.order_version,gift_card_money:{amount:estimate.gift_card_money.amount,currency:'USD'},processor_money:{amount:estimate.processor_money.amount,currency:'USD'},gift_cards:estimate.gift_cards.map(card=>({gift_card_id:card.gift_card_id,amount_money:{amount:card.amount_money.amount,currency:'USD'}}))};
+  const {order_version,gift_card_money,processor_money,gift_cards}=estimate;
+  return {order_version,gift_card_money,processor_money,gift_cards};
 }
 // A signup order can read paid shortly before Flint attaches its subscription.
 // The subscription ID, not the payment status, shows that signup finished.
@@ -142,7 +143,7 @@ export class PaymentEngine {
         this.complete(job,response.order_payment_attempt);this.remember(record,response.order_payment_attempt);
         return {order:response.order,attempt:response.order_payment_attempt,unknown:false};
       }catch(error){
-        if(job.kind!=='cancel'&&error instanceof FlintError&&error.outcome==='not_applied'&&error.code==='ACTION_NOT_ALLOWED'&&errorDetails(error).some(detail=>detail?.reason==='provider_action_unsupported')){
+        if(job.kind!=='cancel'&&error instanceof FlintError&&error.outcome==='not_applied'&&error.code==='ACTION_NOT_ALLOWED'&&error.details.some(detail=>detail?.reason==='provider_action_unsupported')){
           const original=JSON.parse(job.body!,restoreAmount) as PayOrderRequest;
           if(original.client_action_type==='stripe'){
             // Stripe was the final fallback. A definite refusal must not be retried by every status read.
@@ -221,13 +222,13 @@ export class PaymentEngine {
       try{return await this.execute(record,job,assertOwnership);}
       catch(error){
         // A stale order version, a stale gift card allocation (VERSION_CONFLICT), a lost write race (CONCURRENT_MODIFICATION) and gift card value that cannot cover the payment (LIMIT_EXCEEDED) all send the buyer back to review the total.
-        if(error instanceof FlintError&&TOTAL_CHANGED_CODES.includes(error.code??''))return {order:await this.read(record),unknown:false,totalChanged:true};
+        if(error instanceof FlintError&&TOTAL_CHANGED_CODES.includes(error.code))return {order:await this.read(record),unknown:false,totalChanged:true};
         if(condition(error,'payment')!=='PAYMENT_LEG_SELECTION_REQUIRED'||body.action!=='pay'||!body.payment_source)throw error;
         const fresh=await this.read(record);const selectable=fresh.payment_collection?.stripe?.elements?.selectable_payment_intents;
         if(!approvalMatches(fresh,record.kind,input))return {order:fresh,unknown:false,totalChanged:true};
         if(selectable?.length!==1)throw new LocalError('PAYMENT_LEG_SELECTION_REQUIRED',409);
-        const retryBody:PayOrderRequest={...body,action:'confirm_payment_intents',payment_intents:[{payment_intent_id:selectable[0]!.payment_intent_id,payment_source:body.payment_source}]};
-        delete (retryBody as unknown as {payment_source?:unknown}).payment_source;
+        const {payment_source,...approved}=body;
+        const retryBody:PayOrderRequest={...approved,action:'confirm_payment_intents',payment_intents:[{payment_intent_id:selectable[0]!.payment_intent_id,payment_source}]};
         return this.execute(record,this.job(record,'pay',retryBody),assertOwnership);
       }
     });

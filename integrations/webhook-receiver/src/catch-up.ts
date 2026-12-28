@@ -1,5 +1,4 @@
 import type { Flint, WebhookEventRecord } from '@flintpay/sdk';
-import type { Auth } from './flint.ts';
 import { describeError } from './flint.ts';
 import { handledEventTypes, log, routing } from './events.ts';
 import type { Inbox } from './inbox.ts';
@@ -10,7 +9,7 @@ export const OVERLAP_MS = 10 * 60_000;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
 
-export type CatchUpDeps = { client: Flint; auth: Auth; inbox: Inbox; endpointId?: string; lookbackHours: number };
+export type CatchUpDeps = { client: Flint; inbox: Inbox; endpointId?: string; lookbackHours: number };
 export type CatchUpResult = { listed: number; recorded: number; unavailable: number; since: string };
 
 /**
@@ -34,7 +33,7 @@ export async function catchUp(deps: CatchUpDeps, now = Date.now()): Promise<Catc
       ...(deps.endpointId ? { webhook_endpoint_id: deps.endpointId } : {}),
     };
     let count = 0;
-    for await (const item of deps.client.webhookEvents.list(params, deps.auth.merchant())) {
+    for await (const item of deps.client.webhookEvents.list(params)) {
       // Stop rather than move the cursor past events that were never read.
       if (++count > MAX_PAGES * PAGE_SIZE) throw new Error(`More than ${MAX_PAGES * PAGE_SIZE} ${eventType} events since ${since}. Lower CATCH_UP_LOOKBACK_HOURS.`);
       await recordMissing(deps, item, now, result);
@@ -45,12 +44,12 @@ export async function catchUp(deps: CatchUpDeps, now = Date.now()): Promise<Catc
   return result;
 }
 
-async function recordMissing({ client, auth, inbox }: CatchUpDeps, item: WebhookEventRecord, now: number, result: CatchUpResult) {
+async function recordMissing({ client, inbox }: CatchUpDeps, item: WebhookEventRecord, now: number, result: CatchUpResult) {
   result.listed++;
   const existing = inbox.event(item.webhook_event_id);
   if (existing && existing.status !== 'unavailable') return;
 
-  const event = await client.webhookEvents.get(item.webhook_event_id, {}, auth.merchant());
+  const event = await client.webhookEvents.get(item.webhook_event_id);
   if (!event.data || event.webhook_event_id !== item.webhook_event_id) {
     // Flint omits the payload when the key can't read the event's resource, and after 14 days.
     if (inbox.recordUnavailable({

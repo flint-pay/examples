@@ -23,18 +23,11 @@ function formatterFor(currency) {
  */
 export function minorToDecimal(amount, currency) {
   const digits = formatterFor(currency).resolvedOptions().maximumFractionDigits ?? 2;
-  /** @type {bigint} */
-  let value;
-  try {
-    value = BigInt(amount);
-  } catch {
-    return '0';
-  }
-  const negative = value < 0n;
-  const text = (negative ? -value : value).toString().padStart(digits + 1, '0');
+  if (!Number.isSafeInteger(amount)) return '0';
+  const text = String(Math.abs(amount)).padStart(digits + 1, '0');
   const whole = text.slice(0, text.length - digits);
   const fraction = digits === 0 ? '' : `.${text.slice(text.length - digits)}`;
-  return `${negative ? '-' : ''}${whole}${fraction}`;
+  return `${amount < 0 ? '-' : ''}${whole}${fraction}`;
 }
 
 /** @param {Money | null | undefined} money */

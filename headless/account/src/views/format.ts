@@ -1,5 +1,4 @@
 import { formatMoney, isZero, sameMoney } from '../../public/js/money.js';
-import type { Money } from './types.ts';
 
 export { formatMoney, isZero, sameMoney };
 
@@ -52,18 +51,6 @@ export function formatDateTime(value: string | number | Date | null | undefined,
 export function isoString(value: string | number | Date | null | undefined): string {
   const date = toDate(value);
   return date ? date.toISOString() : '';
-}
-
-/** Parses an exact integer string to a number for display counts. Returns 0 when invalid. */
-export function countOf(value: string | number | null | undefined): number {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
-  if (typeof value !== 'string' || !/^\d+$/.test(value)) return 0;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) ? parsed : 0;
-}
-
-export function moneyOrZero(money: Money | null | undefined, currency = 'USD'): Money {
-  return money ?? { amount: 0, currency };
 }
 
 /** Joins address parts that exist into a single line. */

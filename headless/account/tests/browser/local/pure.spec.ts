@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { errorMessage, fieldMessage, fill, noticeText, declineMessage, plural } from '../../../src/copy.ts';
-import { addressLines, countOf, formatDate, formatDateTime, path as safePath, safeExternalUrl, safeJson } from '../../../src/views/format.ts';
+import { addressLines, formatDate, formatDateTime, path as safePath, safeExternalUrl, safeJson } from '../../../src/views/format.ts';
 import { isPageId, renderPage } from '../../../src/views/index.ts';
 import { acceptsNewPayment, derivePhase, payBlocker, shouldDropAffirm, workFor } from '../../../public/js/payment-phase.js';
 import { addMoney, formatMoney, isZero, minorToDecimal, sameMoney, stripeAmount } from '../../../public/js/money.js';
@@ -209,8 +209,6 @@ test.describe('format helpers', () => {
   });
   test('address lines skip empty parts', () => {
     expect(addressLines({ line1: '1 Main', city: 'Austin', state: 'TX', postal_code: '78701', country: 'US' })).toEqual(['1 Main', 'Austin, TX 78701']);
-    expect(countOf('12')).toBe(12);
-    expect(countOf('x')).toBe(0);
   });
 });
 

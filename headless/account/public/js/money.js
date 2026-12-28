@@ -32,8 +32,7 @@ export function minorToDecimal(amount, digits) {
   const padded = raw.padStart(digits + 1, '0');
   const whole = padded.slice(0, padded.length - digits);
   const fraction = digits > 0 ? padded.slice(padded.length - digits) : '';
-  const trimmed = whole.replace(/^0+(?=\d)/, '');
-  return `${negative ? '-' : ''}${trimmed}${fraction ? `.${fraction}` : ''}`;
+  return `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`;
 }
 
 /**
@@ -47,7 +46,6 @@ export function formatMoney(money) {
     const formatter = formatterFor(money.currency);
     const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
     const decimal = minorToDecimal(money.amount, digits);
-    if (decimal === null) return `${money.amount} ${money.currency}`;
     // Intl.NumberFormat accepts exact decimal strings, so large amounts keep every digit.
     return formatter.format(/** @type {any} */ (decimal));
   } catch {

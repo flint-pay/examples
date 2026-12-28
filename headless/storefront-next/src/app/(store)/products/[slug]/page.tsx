@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { copy } from '@/shared/copy.ts';
-import { plain, priceLabel, productKicker, variantLabel } from '@/shared/catalog.ts';
+import { priceLabel, productKicker, variantLabel } from '@/shared/catalog.ts';
 import type { CatalogItem } from '@/shared/types.ts';
 import { LocalError } from '@/server/flint/errors.ts';
 import { pageVisitor } from '@/server/session.ts';
@@ -15,7 +15,7 @@ type Props = { params: Promise<{ slug: string }> };
 
 async function load(slug: string): Promise<{ item: CatalogItem | null; failed: boolean }> {
   try {
-    return { item: plain<CatalogItem>(await (await runtime()).catalog.product(slug)), failed: false };
+    return { item: await (await runtime()).catalog.product(slug), failed: false };
   } catch (error) {
     if (error instanceof LocalError && error.code === 'NOT_FOUND') return { item: null, failed: false };
     console.error(error);

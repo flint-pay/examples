@@ -1,11 +1,11 @@
 import {FlintError} from '@flintpay/sdk';
 import type {Flint,PaymentSourceCredential,Money,Order,OrderPaymentAttempt,PayOrderRequest,OrderGiftCardAllocationAcceptance} from '@flintpay/sdk';
 import type {Auth} from '../flint/auth.ts';
-import {errorDetails,LocalError,unknownOutcome,appError,checkoutSessionUnusable} from '../flint/errors.ts';
+import {LocalError,unknownOutcome,appError,checkoutSessionUnusable} from '../flint/errors.ts';
 import {Store} from '../store/db.ts';
 import type {CheckoutRecord,ActionRecord,GiftChallengeRecord} from '../store/db.ts';
 import {createHash} from 'node:crypto';
-import {challengeFromError,confirmWithSession,newChallengeId,sessionTag,applyWithProof} from '../flint/gift-challenge.ts';
+import {challengeFromError,confirmWithSession,newChallengeId,proofHeaders,sessionTag} from '../flint/gift-challenge.ts';
 import type {GiftChallengeView} from '../views/types.ts';
 import {logGiftChallenge} from '../security/log.ts';
 import {moneyEqual,restoreAmount} from '../security/money.ts';
@@ -28,7 +28,8 @@ export function acceptedAllocation(order:Order):OrderGiftCardAllocationAcceptanc
   const estimate=order.gift_card_estimate;
   if(!order.gift_cards?.length)return undefined;
   if(!estimate?.can_pay||estimate.gift_card_money.currency!=='USD'||estimate.processor_money.currency!=='USD'||estimate.gift_cards.some(card=>card.amount_money.currency!=='USD'))throw new LocalError('GIFT_CARD_ALLOCATION_CHANGED',409);
-  return {order_version:estimate.order_version,gift_card_money:{amount:estimate.gift_card_money.amount,currency:'USD'},processor_money:{amount:estimate.processor_money.amount,currency:'USD'},gift_cards:estimate.gift_cards.map(card=>({gift_card_id:card.gift_card_id,amount_money:{amount:card.amount_money.amount,currency:'USD'}}))};
+  const {order_version,gift_card_money,processor_money,gift_cards}=estimate;
+  return {order_version,gift_card_money,processor_money,gift_cards};
 }
 // Both the unresolved intent and the prepared Stripe request must be sent before
 // a read of the holding attempt can complete this journal entry.
@@ -126,7 +127,9 @@ export class PaymentEngine {
       if(order.version!==saved!.order_revision)reject('GIFT_CHALLENGE_ORDER_CHANGED');
       this.store.claimGiftChallenge(row);
       try{
-        const result=await applyWithProof(this.client,this.auth,record,giftCardCode,saved!.order_revision,action!.idempotency_key,proof);
+        const result=await this.client.orders.applyGiftCard(record.order_id!,
+          {code:giftCardCode,expected_version:saved!.order_revision},
+          {...this.auth.checkout(record,action!.idempotency_key),headers:proofHeaders(proof)});
         this.store.run("UPDATE actions SET status='succeeded',result=? WHERE action_id=?",JSON.stringify({order_id:result.order_id,order_revision:result.version}),action!.action_id);this.store.closeGiftChallenges(ref);logGiftChallenge({outcome:'retry_applied',checkout_ref:ref});
       }catch(error){
         const status=challengeFromError(error,expectedOrigin)?'challenge':unknownOutcome(error)?'unknown':'rejected';this.store.run('UPDATE actions SET status=?,body=CASE WHEN ? THEN body ELSE NULL END WHERE action_id=?',status,status==='unknown'||status==='challenge'?1:0,action!.action_id);
@@ -214,7 +217,7 @@ export class PaymentEngine {
         this.complete(job,response.order_payment_attempt);this.remember(record,response.order_payment_attempt);
         try{return await this.reconcile(this.record(record.checkout_ref));}catch{return {order:response.order,attempt:response.order_payment_attempt,unknown:false};}
       }catch(error){
-        if(job.kind!=='cancel'&&error instanceof FlintError&&error.outcome==='not_applied'&&error.code==='ACTION_NOT_ALLOWED'&&errorDetails(error).some(detail=>detail?.reason==='provider_action_unsupported')){
+        if(job.kind!=='cancel'&&error instanceof FlintError&&error.outcome==='not_applied'&&error.code==='ACTION_NOT_ALLOWED'&&error.details.some(detail=>detail?.reason==='provider_action_unsupported')){
           const original=JSON.parse(job.body!,restoreAmount) as PayOrderRequest;
           if(original.client_action_type==='stripe'){
             // Stripe was the final fallback. A definite refusal must not be retried by every status read.

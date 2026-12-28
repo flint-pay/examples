@@ -18,6 +18,8 @@ test('U1 exact trusted URLs reject ambiguous serialization, hosts, paths and aut
 });
 test('U2 challenge remediation is read directly from Flint error details and fails closed',()=>{
   for(const reason of ['proof_required','proof_rejected'])assert.deepEqual(challengeFromError(error(details(reason)),origin),{kind:'challenge',reason,url});
+  const topLevel={...reasoned('proof_required'),remediation:{retry:'none',next_actions:[{action_type:'complete_gift_card_challenge',url}]}};
+  assert.deepEqual(challengeFromError(error(topLevel,409),origin),{kind:'challenge',reason:'proof_required',url});
   assert.deepEqual(challengeFromError(error(reasoned('page_origin_required')),origin),{kind:'origin_required'});
   for(const value of [errorObject(),reasoned('future_reason'),{error:details()}])assert.deepEqual(challengeFromError(error(value),origin),{kind:'unavailable',cause:'reason_unknown'});
   for(const value of [details('proof_required',[]),details('proof_required',[url,url]),details('proof_required',[url],'get_order')])assert.deepEqual(challengeFromError(error(value),origin),{kind:'unavailable',cause:'next_action_missing'});

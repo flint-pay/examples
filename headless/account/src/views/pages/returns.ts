@@ -17,7 +17,7 @@ import {
   timeEl,
   type Html,
 } from '../components.ts';
-import { addressLines, countOf, isZero, path, safeExternalUrl } from '../format.ts';
+import { addressLines, isZero, path, safeExternalUrl } from '../format.ts';
 import { renderDocument } from '../layout.ts';
 import type { RenderContext, ReturnData, ReturnsData } from '../types.ts';
 import { amountRows, availableAction, returnState, returnStatusView } from './shared.ts';
@@ -141,6 +141,5 @@ export function returnPage(ctx: RenderContext<ReturnData>): Html {
           })
         : ''
     }`;
-  void countOf;
   return renderDocument(ctx, { pageId: 'ac-return', title: fill(returnsCopy.number, { number: ret.return_number }), testid: 'ac-return', main, nav: 'returns' });
 }

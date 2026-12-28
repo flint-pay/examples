@@ -7,6 +7,7 @@ export const usd = (amount: number | string | bigint): Money => ({ amount: Numbe
 
 const variant = (id: string, name: string | undefined, price: number) => ({
   variant_id: id,
+  selected_options: [],
   ...(name ? { name } : {}),
   is_available_for_sale: true,
   unit_price_money: usd(price),

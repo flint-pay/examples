@@ -5,7 +5,7 @@ import {TIP_PERCENTS} from '../../shared/checkout-logic.ts';
 import type {Auth} from './auth.ts';
 import {LocalError,unknownOutcome,appError,condition,sessionEnded} from './errors.ts';
 import {FlintError} from '@flintpay/sdk';
-import {challengeFromError,confirmWithSession,newChallengeId,sessionTag,applyWithProof} from './gift-challenge.ts';
+import {challengeFromError,confirmWithSession,newChallengeId,proofHeaders,sessionTag} from './gift-challenge.ts';
 import type {GiftChallengeView} from '../../shared/types.ts';
 import {logGiftChallenge,logLaunchInvalid} from '../security/log.ts';
 import {buyerSafe,safeOrder,safeSession,safeAttempt} from './projection.ts';
@@ -418,7 +418,9 @@ export class Checkouts {
       if(order.version!==saved!.context.order_version)reject('GIFT_CHALLENGE_ORDER_CHANGED');
       this.store.claimGiftChallenge(row);
       try{
-        await applyWithProof(this.client,this.auth,record,giftCardCode,saved!.context.order_version!,action!.idempotency_key,proof);
+        await this.client.orders.applyGiftCard(record.order_id!,
+          {code:giftCardCode,expected_version:saved!.context.order_version!},
+          {...this.auth.checkout(record,action!.idempotency_key),headers:proofHeaders(proof)});
         this.store.run("UPDATE actions SET status='succeeded' WHERE action_id=?",action!.action_id);this.store.closeGiftChallenges(ref);
         logGiftChallenge({outcome:'retry_applied',checkout_ref:ref});
       }catch(error){
@@ -470,7 +472,7 @@ export class Checkouts {
       if(!change){
         const desired=this.carts.lines(cart);
         const extra=order.line_items.find(item=>!desired.some(line=>line.variant_id===item.variant_id));
-        const different=desired.find(line=>!order.line_items.some(item=>item.variant_id===line.variant_id&&Number(item.quantity)===line.quantity));
+        const different=desired.find(line=>!order.line_items.some(item=>item.variant_id===line.variant_id&&item.quantity===line.quantity));
         if(extra)change={type:'delete',variant_id:extra.variant_id!,line_id:extra.order_line_item_id};
         else if(different){const remote=order.line_items.find(item=>item.variant_id===different.variant_id);change={type:remote?'update':'add',variant_id:different.variant_id,line_id:remote?.order_line_item_id,quantity:different.quantity};}
       }

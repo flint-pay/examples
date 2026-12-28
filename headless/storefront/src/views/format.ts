@@ -1,11 +1,5 @@
-import { formatMoney as formatMoneyShared, isPositive, isZero, minorToDecimal } from '../../public/js/money.js';
 import type { Money } from './types.ts';
-
-export { isPositive, isZero, minorToDecimal };
-
-export function formatMoney(money: Money | null | undefined): string {
-  return formatMoneyShared(money);
-}
+export { formatMoney, isPositive, isZero, minorToDecimal } from '../../public/js/money.js';
 
 /** Sums money values of one currency. Returns null when currencies differ or a value is missing. */
 export function sumMoney(values: (Money | null | undefined)[]): Money | null {

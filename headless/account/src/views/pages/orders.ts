@@ -21,7 +21,7 @@ import {
   timeEl,
   type Html,
 } from '../components.ts';
-import { countOf, isZero, path, safeExternalUrl } from '../format.ts';
+import { isZero, path, safeExternalUrl } from '../format.ts';
 import { renderDocument } from '../layout.ts';
 import type {
   BuyerFulfillmentEvent,
@@ -294,7 +294,7 @@ export function returnStartPage(ctx: RenderContext<ReturnStartData>): Html {
   const lines = eligibility.line_items;
   const backHref = path('/orders', order.order_id);
   const isEligible = (line: ReturnStartData['eligibility']['line_items'][number]) =>
-    line.can_buyer_request && line.eligibility.status === 'eligible' && countOf(line.eligibility.eligible_quantity) > 0;
+    line.can_buyer_request && line.eligibility.status === 'eligible' && line.eligibility.eligible_quantity > 0;
   const eligibleCount = lines.filter(isEligible).length;
 
   const reasonOptions = (line: (typeof lines)[number]) => {
@@ -317,7 +317,7 @@ export function returnStartPage(ctx: RenderContext<ReturnStartData>): Html {
     if (!isEligible(line)) {
       return { eligible: false as const, node: html`<li class="return-line return-line-ineligible" data-testid="ac-return-row-${id}" data-state="ineligible"><p class="line-name">${line.name}</p><p class="muted">${ineligibleReason(line)}</p></li>` };
     }
-    const max = countOf(line.eligibility.eligible_quantity);
+    const max = line.eligibility.eligible_quantity;
     const prefix = `line_${index}`;
     const selected = values[`${prefix}_selected`] === 'on';
     const quantityOptions = Array.from({ length: Math.min(max, 99) }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));

@@ -16,7 +16,7 @@ import {SDK_VERSION} from './config.ts';
 import type {Config} from './config.ts';
 import {createAuth} from './flint/auth.ts';
 import {createClient} from './flint/client.ts';
-import {LocalError,appError,condition,errorStatus,facts,scopeOfPath,unknownOutcome} from './flint/errors.ts';
+import {LocalError,appError,condition,errorStatus,scopeOfPath,unknownOutcome} from './flint/errors.ts';
 import type {Preflight} from './flint/preflight.ts';
 import {Catalog} from './flint/catalog.ts';
 import {Checkouts,applyContact} from './flint/checkouts.ts';
@@ -60,19 +60,32 @@ async function body(c:Context<Env>):Promise<Body>{
   if(!value||typeof value!=='object'||Array.isArray(value))throw new LocalError('INVALID_INPUT');return value as Body;
 }
 function asRecord(value:unknown):Body{if(!value||typeof value!=='object'||Array.isArray(value))throw new LocalError('INVALID_INPUT');return value as Body;}
-function approvedMoney(value:unknown):Money{const record=asRecord(value);const amount=typeof record.amount==='number'?String(record.amount):text(record.amount,20);const currency=text(record.currency,3);if(!/^\d+$/.test(amount)||!Number.isSafeInteger(Number(amount))||!/^[A-Z]{3}$/.test(currency))throw new LocalError('INVALID_AMOUNT');return {amount:Number(amount),currency};}
+function approvedMoney(value:unknown):Money{
+  const record=asRecord(value);
+  const raw=typeof record.amount==='number'?record.amount:text(record.amount,20);
+  const amount=typeof raw==='number'?raw:/^\d+$/.test(raw)?Number(raw):NaN;
+  const currency=text(record.currency,3);
+  if(!Number.isSafeInteger(amount)||amount<0||!/^[A-Z]{3}$/.test(currency))throw new LocalError('INVALID_AMOUNT');
+  return {amount,currency};
+}
 function sameBillingAddress(saved:(Omit<Address,'line2'>&{line2?:string|null})|null|undefined,address:OrderTaxLocationFullAddressInput):boolean{
   return !!saved&&(['line1','city','state','postal_code','country'] as const).every(field=>saved[field]===address[field])&&(saved.line2??'').trim()===(address.line2??'').trim();
 }
 
 /** Flint refuses a code request or a saved-card confirmation with shared codes; the channel and purpose tell the cases apart. */
 function verificationRefusal(error:unknown,{confirming,channel}:{confirming:boolean;channel:string}){
-  if(condition(error)!=='ACTION_NOT_ALLOWED')return error;
-  const reason=facts(error).reason;
+  if(!(error instanceof FlintError)||error.code!=='ACTION_NOT_ALLOWED')return error;
+  const reason=error.details[0]?.reason;
   if(reason==='not_offered')return new LocalError(channel==='sms'?'CUSTOMER_VERIFICATION_TEXT_UNAVAILABLE':'PAYMENT_METHOD_SAVE_EMAIL_UNAVAILABLE',409);
   if(confirming&&reason==='unsupported_state')return new LocalError('PAYMENT_METHOD_SAVE_NOT_PENDING',409);
   if(confirming&&reason==='status_not_reached')return new LocalError('PAYMENT_METHOD_SAVE_NOT_READY',409);
   return error;
+}
+
+// On a version mismatch the SDK has verified the signature, event ID and type.
+// Deliveries queued under version 1 carry the resource ID directly in data.
+function queuedV1(event: unknown): event is Pick<WebhookEventRecord, 'webhook_event_id' | 'event_type' | 'mode' | 'data'> & { payload_version: 1 } {
+  return event instanceof Object && 'payload_version' in event && event.payload_version === 1;
 }
 
 export function createApp(options:AppOptions){
@@ -135,18 +148,16 @@ export function createApp(options:AppOptions){
   app.get('/js/*',serveStatic({root:publicRoot}));app.get('/images/*',serveStatic({root:publicRoot}));app.get('/styles.css',serveStatic({root:publicRoot}));
   app.post('/webhooks/flint',async c=>{
     if(!config.webhookSecret)return c.body(null,404);
-    const raw=new Uint8Array(await c.req.arrayBuffer());let event:WebhookEventRecord;
+    const raw=new Uint8Array(await c.req.arrayBuffer());let event;
     try{event=await client.with(auth.merchant()).webhooks.verify(raw,c.req.raw.headers,{secret:config.webhookSecret});}
     catch(error){
       if(!(error instanceof FlintError))throw error;
       if(error.code==='webhook_invalid')return c.json({error:'invalid_signature'},400);
-      const original=error.error as WebhookEventRecord|undefined;
-      if(error.code!=='webhook_version_mismatch'||original?.payload_version!==1)return c.body(null,500);
-      event=original;
+      if(error.code!=='webhook_version_mismatch'||!queuedV1(error.error))return c.body(null,500);
+      event=error.error;
     }
     if(event.mode!=='test')return c.json({error:'invalid_mode'},400);
     const {webhook_event_id:eventId,event_type:type,data}=event;
-    // Events queued before payload version 2 keep the ID in data.
     const resource=(event.payload_version===1?data:data?.object) as Body|undefined;
     const objectId=resource?.[`${type.split('.')[0]}_id`];
     store.transaction(()=>{

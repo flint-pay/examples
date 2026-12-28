@@ -7,7 +7,7 @@ import {project,safeNested,clientAction} from '../../src/flint/projection.ts';
 import {IdentityStore,verifyPassword} from '../../src/identity/index.ts';
 import {createAuth} from '../../src/flint/auth.ts';
 import {readConfig} from '../../src/config.ts';
-import {giftRecipient} from '../../src/security/input.ts';
+import {approvedMoney,giftRecipient} from '../../src/security/input.ts';
 
 test('redirects reject protocol relative, encoded backslash, controls, and foreign origins',()=>{
   for(const value of ['//example.invalid','/%5c%5cexample.invalid','https://example.invalid','/\nanything','/%2fexample.invalid','/\\example.invalid','/%00','/'.repeat(2049)])assert.equal(returnPath(value),'/');
@@ -70,4 +70,11 @@ test('recipient proofs require the exact public grant pattern and preserve the o
   assert.equal(giftRecipient(grant,'s'.repeat(4096)).recipient_access_token.length,4096);
   for(const invalid of ['gcf_'+'0'.repeat(26),'gcg_'+'0'.repeat(25),'gcg_'+'0'.repeat(27),'gcg_'+'a'.repeat(26),...['I','L','O','U'].map(letter=>'gcg_'+letter+'0'.repeat(25)),grant+'\n',' '+grant,grant+'/extra',null])assert.throws(()=>giftRecipient(invalid,'synthetic'));
   for(const token of ['',null,123,'s'.repeat(4097)])assert.throws(()=>giftRecipient(grant,token));
+});
+
+test('payment approval accepts integer minor units from current and older pages',()=>{
+  for(const amount of [1200,'1200'])assert.deepEqual(approvedMoney({amount,currency:'USD'}),{amount:1200,currency:'USD'});
+  for(const amount of [-1,1.2,'-1','1.2','1e3','',null,true,Number.MAX_SAFE_INTEGER+1,'9007199254740992']){
+    assert.throws(()=>approvedMoney({amount,currency:'USD'}),/INVALID_INPUT/);
+  }
 });

@@ -15,5 +15,5 @@ async function main(){
   for(const signal of ['SIGTERM','SIGINT'] as const)process.once(signal,()=>{clearInterval(cleanup);server.close(()=>{runtime.store.close();runtime.identity.close();process.exit(0);});});
 }
 try{await main();}catch(error){
-  console.error(error instanceof FlintError?`Startup failed: ${error.code??error.name}${error.requestId?` (request ${error.requestId})`:''}`:error instanceof Error?error.message:'Startup failed');process.exitCode=1;
+  console.error(error instanceof FlintError?`Startup failed: ${error.code}${error.requestId?` (request ${error.requestId})`:''}`:error instanceof Error?error.message:'Startup failed');process.exitCode=1;
 }

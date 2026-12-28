@@ -1,4 +1,4 @@
-import type {Flint} from '@flintpay/sdk';
+import {FlintError,type Flint} from '@flintpay/sdk';
 import type {Auth,ReadOptions} from './auth.ts';
 import type {Store} from '../store/db.ts';
 import {IdentityStore,randomReference} from '../identity/index.ts';
@@ -32,7 +32,7 @@ export class CustomerTokens {
     const secret=await this.secret(user);
     try{return await call(this.auth.customer(secret));}
     catch(error){
-      if((error as {status?:number}).status!==401)throw error;
+      if(!(error instanceof FlintError)||error.status!==401)throw error;
       return call(this.auth.customer(await this.secret(user,secret)));
     }
   }
