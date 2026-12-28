@@ -18,21 +18,21 @@ export const settlement: Record<string, Scenario> = {
     invariant(discountResponse.status() === 200, 'ZERO_BALANCE_DISCOUNT_REJECTED');
     await expect(c.page.getByTestId('sf-discount-applied-0')).toBeVisible({ timeout: 30000 }); await d.state(c);
     await billing(d, c);
-    invariant(money(c.state.order.settlement_amounts.outstanding_money).amount === '0', 'ZERO_BALANCE_FIXTURE_INVALID');
+    invariant(money(c.state.order.settlement_amounts.outstanding_money).amount === 0, 'ZERO_BALANCE_FIXTURE_INVALID');
     await expect(c.page.getByTestId('sf-payment')).toHaveAttribute('data-collection', 'settlement'); await expect(c.page.getByTestId('sf-settlement-explanation')).toBeVisible();
     await expect(c.page.getByTestId('sf-pay-button')).toBeEnabled();
     const [response] = await Promise.all([c.page.waitForRequest(r => new URL(r.url()).pathname === `/checkout/${c.ref}/pay` && r.method() === 'POST'), c.page.getByTestId('sf-pay-button').click()]);
-    const request = response.postDataJSON(); invariant(!request.credential && request.approved_outstanding_money?.amount === '0', 'ZERO_BALANCE_PROCESSOR_SOURCE');
+    const request = response.postDataJSON(); invariant(!request.credential && request.approved_outstanding_money?.amount === 0, 'ZERO_BALANCE_PROCESSOR_SOURCE');
     await expect(c.page.getByTestId('sf-complete')).toHaveAttribute('data-state', 'paid');
     assertOneCharge(await d.trackOrder('A', c.orderId), (await d.operator.clients.clients.A.orders.listPaymentAttempts(c.orderId)).data, 0);
     return ['ZERO_BALANCE_PUBLIC_PAY_WITHOUT_PROCESSOR'];
   },
   'SF-05Z1': async d => {
     const c = await d.checkout(await d.page('gift-full'), 'house-blend'); await d.delivery(c);
-    const outstanding = money(c.state.order.settlement_amounts.outstanding_money), issued = await d.operator.issueGiftCard('full-gift-funded', (BigInt(outstanding.amount) + 1000n).toString());
+    const outstanding = money(c.state.order.settlement_amounts.outstanding_money), issued = await d.operator.issueGiftCard('full-gift-funded', outstanding.amount + 1000);
     invariant(issued.code, 'PUBLIC_GIFT_CODE_REQUIRED'); d.scanner.addGift(issued.code);
     await d.applyGift(c,issued.code);
-    const accepted = giftAllocation(c.state.order); invariant(money(accepted.processor_money).amount === '0', 'GIFT_FULL_ALLOCATION_INVALID');
+    const accepted = giftAllocation(c.state.order); invariant(money(accepted.processor_money).amount === 0, 'GIFT_FULL_ALLOCATION_INVALID');
     await expect(c.page.getByTestId('sf-payment')).toHaveAttribute('data-collection', 'settlement'); await expect(c.page.getByTestId('sf-settlement-explanation')).toBeVisible();
     await expect(c.page.getByTestId('sf-pay-button')).toBeEnabled();
     const [response] = await Promise.all([c.page.waitForRequest(r => new URL(r.url()).pathname === `/checkout/${c.ref}/pay` && r.method() === 'POST'), c.page.getByTestId('sf-pay-button').click()]);
@@ -47,9 +47,9 @@ export const settlement: Record<string, Scenario> = {
     const spend = await d.checkout(await d.page('gift-change-spend'), 'brewing-class'); await billing(d, spend);
     const expected = money(main.state.order.settlement_amounts.outstanding_money), spending = money(spend.state.order.settlement_amounts.outstanding_money);
     invariant(expected.currency === spending.currency && BigInt(expected.amount) > 500n, 'GIFT_CONCURRENCY_MONEY_REQUIRED');
-    const issued = await d.operator.issueGiftCard('gift-allocation-change', (BigInt(expected.amount) + BigInt(spending.amount) - 500n).toString());
+    const issued = await d.operator.issueGiftCard('gift-allocation-change', expected.amount + spending.amount - 500);
     invariant(issued.code, 'PUBLIC_GIFT_CODE_REQUIRED'); d.scanner.addGift(issued.code);
-    for (const c of [main, spend]) { await d.applyGift(c,issued.code); invariant(money(giftAllocation(c.state.order).processor_money).amount === '0', 'INITIAL_GIFT_FULL_ALLOCATION_REQUIRED'); }
+    for (const c of [main, spend]) { await d.applyGift(c,issued.code); invariant(money(giftAllocation(c.state.order).processor_money).amount === 0, 'INITIAL_GIFT_FULL_ALLOCATION_REQUIRED'); }
     await spend.page.getByTestId('sf-pay-button').click(); await expect(spend.page.getByTestId('sf-complete')).toHaveAttribute('data-state', 'paid', { timeout: 60000 });
     assertOneCharge(await d.trackOrder('A', spend.orderId), (await d.operator.clients.clients.A.orders.listPaymentAttempts(spend.orderId)).data, 0);
     await syncAppAudit(d); const checkpoint = d.appMutations.length;
@@ -57,16 +57,16 @@ export const settlement: Record<string, Scenario> = {
     await expect(main.page.getByTestId('sf-payment-message')).toContainText('gift card balance changed'); await syncAppAudit(d);
     invariant(!d.appMutations.slice(checkpoint).some(e => e.operation === 'ORDER_PAY' && e.targetId === main.orderId), 'STALE_GIFT_MUST_NOT_CALL_PUBLIC_PAY');
     invariant((await d.operator.clients.clients.A.orders.listPaymentAttempts(main.orderId)).data.length === 0, 'STALE_GIFT_MUST_NOT_CREATE_ATTEMPT');
-    await d.state(main); equalMoney(giftAllocation(main.state.order).processor_money, { amount: '500', currency: expected.currency });
+    await d.state(main); equalMoney(giftAllocation(main.state.order).processor_money, { amount: 500, currency: expected.currency });
     await d.pay(main); await d.settled(main, 1); return ['REAL_GIFT_CONCURRENT_REDEMPTION_REAPPROVAL_ONE_CHARGE'];
   },
   'SF-GIFTCHALLENGE': async d => {
     const c=await d.checkout(await d.page('gift-challenge'),'house-blend');await d.delivery(c);
     const url=await d.registerGiftChallenge(c.page,c.orderId,c.origin);await d.operator.tripGiftChallenge();
-    const issued=await d.operator.issueGiftCard('challenge-gift-one','500');invariant(issued.code,'PUBLIC_GIFT_CODE_REQUIRED');d.scanner.addGift(issued.code);
+    const issued=await d.operator.issueGiftCard('challenge-gift-one',500);invariant(issued.code,'PUBLIC_GIFT_CODE_REQUIRED');d.scanner.addGift(issued.code);
     await challengeGift(d,c.page,c.orderId,c.origin,issued.code,url,'storefrontA',true);
     await d.state(c);invariant(c.state.order.gift_cards.length===1&&c.state.order.gift_card_estimate,'CHALLENGE_GIFT_NOT_APPLIED');
-    const second=await d.operator.issueGiftCard('challenge-gift-two','500');invariant(second.code,'PUBLIC_GIFT_CODE_REQUIRED');d.scanner.addGift(second.code);
+    const second=await d.operator.issueGiftCard('challenge-gift-two',500);invariant(second.code,'PUBLIC_GIFT_CODE_REQUIRED');d.scanner.addGift(second.code);
     const keys=d.appMutations.filter(event=>event.operation==='ORDER_APPLY_GIFT_CARD'&&event.targetId===c.orderId).map(event=>event.keyHash);
     await challengeGift(d,c.page,c.orderId,c.origin,second.code,url,'storefrontA');await d.state(c);invariant(c.state.order.gift_cards.length===2,'SECOND_GIFT_NOT_APPLIED');
     invariant(d.appMutations.filter(event=>event.operation==='ORDER_APPLY_GIFT_CARD'&&event.targetId===c.orderId).at(-1)?.keyHash!==keys[0],'SECOND_GIFT_REUSED_KEY');
@@ -78,7 +78,7 @@ export const settlement: Record<string, Scenario> = {
     const page=await d.page('b1');await d.login(page,'b1');const buyer=d.fixtures.buyers.b1;invariant(buyer.customerId,'BOUND_BUYER_REQUIRED');
     const invoice=await d.operator.issueInvoice('challenge-invoice',buyer.customerId,buyer.email),root=`/invoices/${invoice.invoice_id}/pay`;
     await d.goto(page,d.config.origins.accountA,root);await d.trackOrder('A',invoice.order_id);const url=await d.registerGiftChallenge(page,invoice.order_id,d.config.origins.accountA);await d.operator.tripGiftChallenge();
-    const issued=await d.operator.issueGiftCard('challenge-invoice-gift','2500');invariant(issued.code,'PUBLIC_GIFT_CODE_REQUIRED');d.scanner.addGift(issued.code);
+    const issued=await d.operator.issueGiftCard('challenge-invoice-gift',2500);invariant(issued.code,'PUBLIC_GIFT_CODE_REQUIRED');d.scanner.addGift(issued.code);
     await challengeGift(d,page,invoice.order_id,d.config.origins.accountA,issued.code,url,'accountA');
     await expect(page.getByTestId('ac-gift-split')).toBeVisible();await d.card(page);await expect(page.getByTestId('ac-pay-button')).toBeEnabled();await page.getByTestId('ac-pay-button').click();
     await expect(page.getByTestId('ac-invoice-status')).toHaveAttribute('data-state','paid',{timeout:60000});
@@ -112,7 +112,7 @@ export const settlement: Record<string, Scenario> = {
     await d.card(c.page); await expect(c.page.getByTestId('sf-pay-button')).toBeEnabled();
     const order = await d.operator.clients.clients.A.orders.get(c.orderId);
     const attempts = await d.operator.clients.clients.A.orders.listPaymentAttempts(c.orderId);
-    invariant(order.payment_status === 'unpaid' && money(order.settlement_amounts.paid_money).amount === '0' &&
+    invariant(order.payment_status === 'unpaid' && money(order.settlement_amounts.paid_money).amount === 0 &&
       BigInt(money(order.settlement_amounts.outstanding_money).amount) > 0n && attempts.data.length === 0 &&
       !order.active_payment_attempt && !order.payment_intent_ids?.length, 'INSTANT_ONLY_BOUNDARY_MUST_NOT_CHARGE');
     return ['INSTANT_ONLY_BANK_NO_MANUAL_ENTRY_NO_ATTEMPT_CARD_AVAILABLE'];

@@ -5,7 +5,7 @@
 
 import type { CheckoutLoyalty } from './loyalty.ts';
 
-export type Money = { amount: string; currency: string };
+export type Money = { amount: number; currency: string };
 
 export interface GiftChallengeView {
   challenge_id: string;

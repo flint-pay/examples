@@ -32,7 +32,7 @@ async function subscription(d: Driver, trial: boolean): Promise<any> {
   await d.state(c); await billing(d, c);
   const email = page.getByTestId('sf-contact-email'); if (await email.isEditable()) { await email.fill(d.fixtures.buyers.b1.email); await email.blur(); }
   await page.getByTestId('sf-contact-name').fill('Acceptance buyer');
-  if (trial) invariant(c.state.setup_collection && money(c.state.order.settlement_amounts.outstanding_money).amount === '0', 'TRIAL_SETUP_COLLECTION_REQUIRED');
+  if (trial) invariant(c.state.setup_collection && money(c.state.order.settlement_amounts.outstanding_money).amount === 0, 'TRIAL_SETUP_COLLECTION_REQUIRED');
   else invariant(c.state.session.subscription_terms && c.state.payment_collection, 'SUBSCRIPTION_TERMS_MISSING');
   await d.delivery(c);
   let browserConfirmSetup = false;
@@ -52,7 +52,7 @@ async function subscription(d: Driver, trial: boolean): Promise<any> {
   return { c, sub };
 }
 /** Mirrors the storefront's shared formatMoney: exact bigint minor-to-decimal, then en-US currency formatting. */
-function formatCatalogMoney(m: { amount: string; currency: string }): string {
+function formatCatalogMoney(m: { amount: number; currency: string }): string {
   const formatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency });
   const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
   const text = BigInt(m.amount).toString().padStart(digits + 1, '0');
@@ -112,7 +112,7 @@ export const storefront: Record<string, Scenario> = {
     const code = issued.code ?? issued.gift_card_code; invariant(typeof code === 'string', 'PUBLIC_GIFT_CODE_UNAVAILABLE'); d.scanner.addGift(code);
     const before = money(c.state.order.settlement_amounts.outstanding_money);
     await d.applyGift(c,code);
-    const allocation = giftAllocation(c.state.order); equalMoney(allocation.gift_card_money, { amount: '2500', currency: 'USD' });
+    const allocation = giftAllocation(c.state.order); equalMoney(allocation.gift_card_money, { amount: 2500, currency: 'USD' });
     invariant(BigInt(money(allocation.processor_money).amount) < BigInt(before.amount), 'GIFT_REMAINDER_NOT_REDUCED');
     // One invalid guess only, including reruns. Durable marker is saved before input.
     if (!d.operator.ledger.state.actions['A:invalid-gift-marker']) await d.operator.ledger.action('invalid-gift-marker', 'A', 'local-marker', [], async () => true, async () => {});

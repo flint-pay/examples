@@ -4,7 +4,6 @@ import { readConfig } from '../../src/config.ts';
 import { createAuth, createClient, preflight } from '../../src/flint.ts';
 import { Inbox } from '../../src/inbox.ts';
 import { catchUp } from '../../src/catch-up.ts';
-import { parseEnvelope } from '../../src/events.ts';
 import { deliveryAttempts, failedDeliveries, sendTestEvent } from '../../src/deliveries.ts';
 
 // These tests call the sandbox in .env. They read events and deliveries, and, when FLINT_WEBHOOK_ENDPOINT_ID is
@@ -23,8 +22,8 @@ test('webhook APIs against the configured sandbox', { timeout: 120_000 }, async 
       assert.equal(result.listed >= result.recorded + result.unavailable, true);
       for (const row of inbox.all<{ payload: string | null; status: string }>('SELECT payload, status FROM events')) {
         if (row.status === 'unavailable') continue;
-        const event = parseEnvelope(JSON.parse(row.payload!));
-        assert.ok(event, 'a stored payload is a full event envelope');
+        const event = JSON.parse(row.payload!);
+        assert.ok(event.webhook_event_id && event.data);
         assert.equal(event.mode, 'test');
       }
     });

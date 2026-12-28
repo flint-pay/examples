@@ -1,14 +1,14 @@
-import { Client } from '@flintpay/node';
+import { Flint } from '@flintpay/sdk';
 import type { Driver } from './driver.ts';
 import { pinnedFetch } from './sdk.ts';
 import { invariant } from './safe.ts';
 import { money } from './money.ts';
 
-export async function createBuyerClient(d: Driver, name: string, customerId: string, sandbox: 'A' | 'B' = 'A'): Promise<Client> {
+export async function createBuyerClient(d: Driver, name: string, customerId: string, sandbox: 'A' | 'B' = 'A'): Promise<Flint> {
   const response = await d.operator.execute({ name, sandbox, operation: 'customerSessions.create', args: [{ customer_id: customerId, expires_in_seconds: 300 }], creates: [{ path: 'customer_session_id', type: 'customer_session', cleanup: 'customer_session', reviewAt: new Date(d.operator.runDate() + 86400_000).toISOString() }], purpose: name });
-  return new Client({ baseUrl: d.config.apiOrigin, customerToken: response.data.secret, transport: pinnedFetch(), maxAttempts: 1 });
+  return new Flint({ baseUrl: d.config.apiOrigin, apiKey: null, fetch: pinnedFetch(), maxRetries: 0 }).with({ token: response.data.secret });
 }
-export async function buyerInvoiceLaunch(d: Driver, buyer: Client, name: string, invoiceId: string): Promise<any> {
+export async function buyerInvoiceLaunch(d: Driver, buyer: Flint, name: string, invoiceId: string): Promise<any> {
   const args = { surface: 'headless' as const, payment_return_url: `${d.config.origins.accountA}/invoices/${invoiceId}/pay/return` };
   return d.operator.ledger.action(name, 'A', 'me.createCheckoutSession', [{...args,type:'invoice',invoice_id:invoiceId}], async key => {
     await d.operator.clients.verify('A');
@@ -25,13 +25,13 @@ export async function hostedInvoiceLaunch(d: Driver, name: string, invoiceId: st
   return {checkout_session:response.data};
 }
 export async function beginHostedAuthentication(d: Driver, name: string, launch: any): Promise<void> {
-  // Hosted launches expose their URL and no checkout credential in SDK 8.
+  // Hosted launches expose their URL and no checkout credential.
   invariant(launch.checkout_auth_token,'HOSTED_CHECKOUT_PAYMENT_PREPARATION_REQUIRED');
   invariant(launch.checkout_session?.checkout_session_id&&launch.checkout_session.order_id,'PUBLIC_CHECKOUT_AUTHORITY_REQUIRED');
   const token = d.fixtures.values.hostedConflictPaymentToken;
   invariant(typeof token === 'string' && token.length > 0, 'HOSTED_CONFLICT_PAYMENT_TOKEN_REQUIRED');
   invariant(/^pm_[A-Za-z0-9]+$/.test(token), 'HOSTED_CONFLICT_PAYMENT_TOKEN_INVALID');
-  const checkout = new Client({ baseUrl: d.config.apiOrigin, checkoutToken: launch.checkout_auth_token, transport: pinnedFetch(), maxAttempts: 1 });
+  const checkout = new Flint({ baseUrl: d.config.apiOrigin, apiKey: null, fetch: pinnedFetch(), maxRetries: 0 }).with({ token: launch.checkout_auth_token });
   const order = await checkout.orders.get(launch.checkout_session.order_id);
   // A new action needs a fresh one-shot source; the same ledger action may replay it.
   invariant(!Object.entries(d.operator.ledger.state.actions).some(([actionId, action]) => actionId !== `A:${name}` && action.sandbox === 'A' && action.operation === 'orders.pay-checkout' && (action.args[0] as any)?.body?.payment_source?.stripe?.payment_method === token), 'HOSTED_CONFLICT_PAYMENT_TOKEN_REUSED');

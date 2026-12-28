@@ -1,7 +1,7 @@
 // Render boundary types for the account app.
 //
 // The backend builds a RenderContext per request and calls renderPage(pageId, context).
-// Resource fields use the published @flintpay/node model names exactly. Views read only the
+// Resource fields use the published @flintpay/sdk model names exactly. Views read only the
 // fields they need, so the backend can pass an SDK response object as returned by `client.me.*`
 // or a narrower object with the same field names.
 
@@ -22,7 +22,7 @@ import type {
   EmailChangeRequest,
   EmailPreferenceLink,
   BuyerFulfillment as Fulfillment,
-  MoneyValue,
+  Money,
   BuyerOrder as Order,
   OrderPaymentAttempt,
   BuyerPackage as Package,
@@ -31,11 +31,11 @@ import type {
   BuyerPaymentMethod as PaymentMethod,
   BuyerReturnEligibilityPreview,
   ReturnReason,
-  BuyerReturn as ReturnResource,
+  BuyerReturn as Return,
   StripeClientSetupStripe,
   StripePaymentClientAction,
   BuyerSubscription as Subscription,
-} from '@flintpay/node';
+} from '@flintpay/sdk';
 
 export type {
   BuyerAction,
@@ -54,7 +54,7 @@ export type {
   EmailChangeRequest,
   EmailPreferenceLink,
   Fulfillment,
-  MoneyValue,
+  Money,
   Order,
   OrderPaymentAttempt,
   Package,
@@ -63,7 +63,7 @@ export type {
   PaymentMethod,
   BuyerReturnEligibilityPreview,
   ReturnReason,
-  ReturnResource,
+  Return,
   StripeClientSetupStripe,
   StripePaymentClientAction,
   Subscription,
@@ -167,7 +167,7 @@ export interface HomeData {
   orders: Loaded<ListValue<Order>>;
   subscriptions: Loaded<ListValue<Subscription>>;
   invoices: Loaded<ListValue<BuyerInvoice>>;
-  returns: Loaded<ListValue<ReturnResource>>;
+  returns: Loaded<ListValue<Return>>;
 }
 
 export interface OrdersData {
@@ -198,12 +198,12 @@ export interface ReturnStartData {
 }
 
 export interface ReturnsData {
-  returns: Loaded<ListValue<ReturnResource>>;
+  returns: Loaded<ListValue<Return>>;
   page_token?: string | null;
 }
 
 export interface ReturnData {
-  return: ReturnResource;
+  return: Return;
   /** me.listPackages filtered to the return. */
   packages: Loaded<Package[]>;
 }
@@ -390,7 +390,7 @@ export interface PaymentAttemptView
   legs?: Array<{
     payment_intent_id: string;
     status: PaymentLegStatus;
-    amount_money: MoneyValue;
+    amount_money: Money;
     /** Selected payment option of the leg: card, ach_debit, affirm, apple_pay, google_pay. */
     payment_option?: string;
   }>;
@@ -403,13 +403,13 @@ export type GiftUnconfirmed =
 export interface PaymentOrderView {
   order_revision?: number;
   gift_card_tender_enabled?: boolean;
-  gift_cards?: { gift_card_id: string; last_characters: string; available_money: MoneyValue | null }[];
+  gift_cards?: { gift_card_id: string; last_characters: string; available_money: Money | null }[];
   gift_card_estimate?: {
     can_pay: boolean;
     order_revision: number;
-    gift_card_money: MoneyValue;
-    processor_money: MoneyValue;
-    gift_cards: { gift_card_id: string; amount_money: MoneyValue }[];
+    gift_card_money: Money;
+    processor_money: Money;
+    gift_cards: { gift_card_id: string; amount_money: Money }[];
   };
   order_number?: Order['order_number'];
   line_items: Order['line_items'];
@@ -439,7 +439,7 @@ export interface PaymentState {
   attempt: PaymentAttemptView | null;
   next: PaymentNext;
   /** The outstanding amount the buyer is shown. The browser sends it back as approved_outstanding_money. */
-  approved_outstanding_money: MoneyValue;
+  approved_outstanding_money: Money;
   /** Deduplication key for the pending action while next is authenticate. */
   pending_action_id?: string;
   /** The decline to explain when the last attempt failed. */
@@ -483,7 +483,7 @@ export interface InvoicePaySummary {
 }
 
 export interface ReturnPaySummary {
-  return: Pick<ReturnResource, 'return_id' | 'return_number' | 'financial_summary'>;
+  return: Pick<Return, 'return_id' | 'return_number' | 'financial_summary'>;
 }
 
 /**
@@ -513,10 +513,10 @@ export interface PaymentSubmitRequest {
     kind: 'confirmation_token' | 'payment_method_token' | 'saved_payment_method';
     value: string;
   };
-  approved_outstanding_money: MoneyValue;
+  approved_outstanding_money: Money;
   approved_collection_kind: 'processor' | 'settlement';
   approved_order_revision?: number;
-  approved_gift_card_money?: MoneyValue;
+  approved_gift_card_money?: Money;
 }
 
 /** Response of POST /payment-methods/new/setup. */

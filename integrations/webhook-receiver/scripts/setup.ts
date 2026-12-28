@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import type { Client, WebhookEndpoint } from '@flintpay/node';
+import type { Flint, WebhookEndpoint, UpdateWebhookEndpointRequest } from '@flintpay/sdk';
 import { readConfig } from '../src/config.ts';
 import type { Config } from '../src/config.ts';
 import { createAuth, createClient, describeError, preflight } from '../src/flint.ts';
@@ -14,7 +14,7 @@ const DESCRIPTION = 'Flint examples webhook receiver';
 
 export type Step =
   | { kind: 'create'; url: string; events: string[] }
-  | { kind: 'update'; changes: { url?: string; enabled_events?: string[]; status?: 'active'; expected_version?: number } }
+  | { kind: 'update'; changes: UpdateWebhookEndpointRequest }
   | { kind: 'rotate' }
   | { kind: 'save_endpoint_id' }
   | { kind: 'needs_secret' };
@@ -27,14 +27,13 @@ export function planSetup(input: { endpoint?: WebhookEndpoint; url: string; save
   const { endpoint, url } = input;
   if (!endpoint) return [{ kind: 'create', url, events: [...handledEventTypes] }];
   const steps: Step[] = [];
-  const changes: { url?: string; enabled_events?: string[]; status?: 'active'; expected_version?: number } = {};
+  const changes: { url?: string; status?: 'active' } = {};
   if (endpoint.url !== url) changes.url = url;
   // A wildcard means every event. Otherwise add the types this app handles.
   const missing = handledEventTypes.filter((type) => !endpoint.enabled_events.includes('*') && !endpoint.enabled_events.includes(type));
-  if (missing.length) changes.enabled_events = [...endpoint.enabled_events, ...missing];
   if (endpoint.status !== 'active') changes.status = 'active';
-  if (changes.enabled_events) changes.expected_version = endpoint.version;
-  if (Object.keys(changes).length) steps.push({ kind: 'update', changes });
+  if (missing.length) steps.push({ kind: 'update', changes: { ...changes, enabled_events: [...endpoint.enabled_events, ...missing], expected_version: endpoint.version } });
+  else if (Object.keys(changes).length) steps.push({ kind: 'update', changes });
   const known = input.savedEndpointId === endpoint.webhook_endpoint_id;
   if (!known) steps.push({ kind: 'save_endpoint_id' });
   // Flint shows a secret only when the endpoint is created. A secret in .env for another endpoint, or from
@@ -58,9 +57,9 @@ function describe(step: Step, endpoint?: WebhookEndpoint): string {
 const createKey = (sandboxId: string, url: string) =>
   `examples-webhook-receiver-${sandboxId}-${createHash('sha256').update(url).digest('hex').slice(0, 16)}-v1`;
 
-async function findEndpoint(client: Client, auth: Auth, config: Config): Promise<WebhookEndpoint | undefined> {
+async function findEndpoint(client: Flint, auth: Auth, config: Config): Promise<WebhookEndpoint | undefined> {
   if (config.endpointId) return client.webhookEndpoints.get(config.endpointId, {}, auth.merchant());
-  for await (const endpoint of client.webhookEndpoints.listItems({ page_size: 100 }, auth.merchant())) {
+  for await (const endpoint of client.webhookEndpoints.list({ page_size: 100 }, auth.merchant())) {
     if (endpoint.url === config.webhookUrl) return endpoint;
   }
   return undefined;

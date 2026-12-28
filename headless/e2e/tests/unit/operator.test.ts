@@ -1,11 +1,10 @@
-import {errors} from '@flintpay/node';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Client,SdkError } from '@flintpay/node';
-import type { CheckoutSession, CreateCheckoutSessionRequestInput, CreateInvoiceRequestInput, CreateOrderRequestInput, CreateSubscriptionPlanRequestInput, Invoice, InvoicePaymentPolicy, Order, UpdateSubscriptionRequestInput } from '@flintpay/node';
+import { Flint,FlintError } from '@flintpay/sdk';
+import type { CheckoutSession, CreateCheckoutSessionRequest, CreateInvoiceRequest, CreateOrderRequest, CreateSubscriptionPlanRequest, Invoice, InvoicePaymentPolicy, Order, UpdateSubscriptionRequest } from '@flintpay/sdk';
 import { Ledger } from '../../support/ledger.ts';
 import { Operator, operations } from '../../support/operator.ts';
 import type { VerifiedClients } from '../../support/sdk.ts';
@@ -15,31 +14,31 @@ const run = '20000101T000000Z-00000000';
 const config = { pins: { A: { merchantId: 'mer_PLACEHOLDER', sandboxId: 'test_PLACEHOLDER_A' }, B: { merchantId: 'mer_PLACEHOLDER', sandboxId: 'test_PLACEHOLDER_B' } } };
 async function setup(fn: (ledger: Ledger, dir: string) => Promise<void>) { const dir = await mkdtemp(join(tmpdir(), 'headless-operator-unit-')); try { await fn(new Ledger(join(dir, 'ledger.json'), run), dir); } finally { await rm(dir, { recursive: true, force: true }); } }
 test('every operator method exists in the exact published SDK', () => {
-  const client = new Client({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER' });
+  const client = new Flint({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER' });
   for (const operation of Object.keys(operations)) { const [resource, method] = operation.split('.'); assert.equal(typeof (client as any)[resource]?.[`${method}`], 'function', operation); }
 });
 
 test('invoice fixture creates a taxed order before drafting and replays interrupted issue through the published SDK', async () => setup(async (ledger, dir) => {
-  const zero = { amount: '0' as const, currency: 'USD' }, subtotal = { amount: '12000' as const, currency: 'USD' }, tax = { amount: '1065' as const, currency: 'USD' }, total = { amount: '13065' as const, currency: 'USD' };
+  const zero = { amount: 0 as const, currency: 'USD' }, subtotal = { amount: 12000 as const, currency: 'USD' }, tax = { amount: 1065 as const, currency: 'USD' }, total = { amount: 13065 as const, currency: 'USD' };
   const order: Order = {has_unshipped_quantity:false,is_on_payment_terms:false,loyalty:null,placed_on_account_at:null,active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
     version: 1, charges: [], checkout_session_ids: [], discounts: [], fulfillments: [], gift_card_settlements: [], gift_card_tender_enabled: true, gift_cards: [], governing_delivery_selection_id: null, payment_intent_ids: [], refund_ids: [], return_credit_settlements: [], tips: [], order_id: 'ord_UNIT_FAKE',  status: 'open', payment_status: 'unpaid', refund_status: 'none',
-    line_items: [{digital_delivery_url:null,license_key_quantity:0,refundable:{quantity:0,subtotal_money:{amount:'0',currency:'USD'},discount_money:{amount:'0',currency:'USD'},tax_money:{amount:'0',currency:'USD'},total_money:{amount:'0',currency:'USD'}},backordered_quantity:0,expected_ship_date:null,order_edit_id:null,order_id:'ord_UNIT_FAKE',payment_link_line_item_key:null,product_type:'service',release_date:null,removed_quantity:0,type:'custom', order_line_item_id: 'oli_UNIT_FAKE', name: 'Acceptance service', quantity: 1, categories: [], bundle_components: [], inventory_snapshot: null, modifiers: [], purchased_gift_cards: [], selected_options: [], refunded_quantity: 0, unit_price_money: subtotal, base_subtotal_money: subtotal, subtotal_money: subtotal, tax_money: tax, total_money: total, discount_money: zero, modifier_total_money: zero, refunded_money: zero }],
+    line_items: [{digital_delivery_url:null,license_key_quantity:0,refundable:{quantity:0,subtotal_money:{amount:0,currency:'USD'},discount_money:{amount:0,currency:'USD'},tax_money:{amount:0,currency:'USD'},total_money:{amount:0,currency:'USD'}},backordered_quantity:0,expected_ship_date:null,order_edit_id:null,order_id:'ord_UNIT_FAKE',payment_link_line_item_key:null,product_type:'service',release_date:null,removed_quantity:0,type:'custom', order_line_item_id: 'oli_UNIT_FAKE', name: 'Acceptance service', quantity: 1, categories: [], bundle_components: [], inventory_snapshot: null, modifiers: [], purchased_gift_cards: [], selected_options: [], refunded_quantity: 0, unit_price_money: subtotal, base_subtotal_money: subtotal, subtotal_money: subtotal, tax_money: tax, total_money: total, discount_money: zero, modifier_total_money: zero, refunded_money: zero }],
     pricing_amounts: { additive_tax_money: zero, inclusive_tax_money: zero, charge_money: zero, discount_money: zero, requested_tip_money: zero, subtotal_money: subtotal, tax_money: tax, total_money: total },
-    settlement_amounts: {dispute_lost_money:{amount:'0',currency:'USD'},disputed_money:{amount:'0',currency:'USD'},overpaid_money:{amount:'0',currency:'USD'},released_money:{amount:'0',currency:'USD'},removed_money:{amount:'0',currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
+    settlement_amounts: {dispute_lost_money:{amount:0,currency:'USD'},disputed_money:{amount:0,currency:'USD'},overpaid_money:{amount:0,currency:'USD'},released_money:{amount:0,currency:'USD'},removed_money:{amount:0,currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
     tax: { enabled: true, mode: 'automatic', status: 'calculated',  },
   };
-  const invoice: Invoice = {idempotency_key:null,placing_checkout_session_id:null,settlement_amounts:{credited_money:zero,currently_due_money:zero,late_fee_money:zero,net_collected_money:{amount:'0',currency:'USD'},outstanding_money:total,paid_money:zero,refunded_money:zero,written_off_money:zero},pricing_amounts:{subtotal_money:total,total_money:total,discount_money:{amount:'0',currency:'USD'},charge_money:{amount:'0',currency:'USD'},requested_tip_money:{amount:'0',currency:'USD'},tax_money:{amount:'0',currency:'USD'},additive_tax_money:{amount:'0',currency:'USD'},inclusive_tax_money:{amount:'0',currency:'USD'}},created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',supported_actions:[], cc_emails: [], collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: ['card'] } }, external_reference_id: null, footer: null, memo: null,  payment_due: { type: 'date', due_date: '2000-01-15' }, po_number: null, recipient_email: null, reference: null, schedule_entries: [], scheduled_issue_at: null, service_date: null, subscription_id: null,   invoice_id: 'inv_UNIT_FAKE', order_id: order.order_id, merchant_id: config.pins.A.merchantId, status: 'draft', version: 1, collection_block_status: 'none',      refund_status: 'none', is_overdue: false, late_fees: [], reminders_paused: false };
-  const orderInput: CreateOrderRequestInput = {
+  const invoice: Invoice = {idempotency_key:null,placing_checkout_session_id:null,settlement_amounts:{credited_money:zero,currently_due_money:zero,late_fee_money:zero,net_collected_money:{amount:0,currency:'USD'},outstanding_money:total,paid_money:zero,refunded_money:zero,written_off_money:zero},pricing_amounts:{subtotal_money:total,total_money:total,discount_money:{amount:0,currency:'USD'},charge_money:{amount:0,currency:'USD'},requested_tip_money:{amount:0,currency:'USD'},tax_money:{amount:0,currency:'USD'},additive_tax_money:{amount:0,currency:'USD'},inclusive_tax_money:{amount:0,currency:'USD'}},created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',supported_actions:[], cc_emails: [], collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: ['card'] } }, external_reference_id: null, footer: null, memo: null,  payment_due: { type: 'date', due_date: '2000-01-15' }, po_number: null, recipient_email: null, reference: null, schedule_entries: [], scheduled_issue_at: null, service_date: null, subscription_id: null,   invoice_id: 'inv_UNIT_FAKE', order_id: order.order_id, merchant_id: config.pins.A.merchantId, status: 'draft', version: 1, collection_block_status: 'none',      refund_status: 'none', is_overdue: false, late_fees: [], reminders_paused: false };
+  const orderInput: CreateOrderRequest = {
     customer_id: 'cus_UNIT_FAKE', line_items: [{ type: 'custom', name: 'Acceptance service', quantity: 1, unit_price_money: subtotal, fulfillment: { requirement: 'none' }, tax: { taxable: true } }],
     tax: { enabled: true, location: { address_source: 'provided', address_type: 'billing_address', address: { line1: '11 Wall Street', city: 'New York', state: 'NY', postal_code: '10005', country: 'US' } } }, metadata: { e2e_run: run },
   };
-  const invoiceInput: CreateInvoiceRequestInput = { type: 'order',
+  const invoiceInput: CreateInvoiceRequest = { type: 'order',
     order_id: order.order_id, collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: ['card'] } },
     payment_due: { type: 'date', due_date: '2000-01-15' }, recipient_email: 'buyer@example.invalid', metadata: { e2e_run: run },
   };
   const calls: { method: string; path: string; key: string | null; body: unknown }[] = [];
   let orderCreated = false, invoiceCreated = false, issueResponseLost = false;
-  const client = new Client({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxAttempts: 1, transport: async (input, init) => {
+  const client = new Flint({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxRetries:0, fetch:async (input, init) => {
     const path = new URL(String(input)).pathname, method = init!.method!, body = JSON.parse(String(init!.body)), key = new Headers(init!.headers).get('Idempotency-Key');
     calls.push({ method, path, key, body });
     const response = (data: Order | Invoice) => Response.json({ request_id: 'req_UNIT_FAKE', data }, { headers: { 'X-Request-Id': 'req_UNIT_FAKE' } });
@@ -55,7 +54,7 @@ test('invoice fixture creates a taxed order before drafting and replays interrup
     }
     if (method === 'PATCH' && path === `/v1/orders/${order.order_id}`) {
       assert.equal(invoiceCreated, true);
-      return Response.json({ request_id: 'req_UNIT_FAKE', error: { type: 'conflict', code: 'INVOICE_LOCKED_ORDER_FINANCIALS', message: 'Financial fields cannot be changed while an active invoice owns collection. Void the invoice first.' } }, { status: 409 });
+      return Response.json({ request_id: 'req_UNIT_FAKE', error: refusal('INVOICE_LOCKED_ORDER_FINANCIALS', 'Financial fields cannot be changed while an active invoice owns collection. Void the invoice first.') }, { status: 409 });
     }
     assert.equal(method, 'POST'); assert.equal(path, `/v1/invoices/${invoice.invoice_id}/issue`); assert.deepEqual(body, { delivery_mode: 'email' });
     assert.equal(invoiceCreated, true);
@@ -64,7 +63,7 @@ test('invoice fixture creates a taxed order before drafting and replays interrup
   } });
   const clients = { config, writable: async () => client } as unknown as VerifiedClients;
   await assert.rejects(() => new Operator(clients, ledger, {} as Fixtures).issueInvoice('acceptance-invoice', 'cus_UNIT_FAKE', 'buyer@example.invalid'), error => {
-    assert.ok(error instanceof SdkError); assert.equal(issueResponseLost, true, JSON.stringify(calls)); return true;
+    assert.ok(error instanceof FlintError); assert.equal(issueResponseLost, true, JSON.stringify(calls)); return true;
   });
   assert.equal(ledger.state.actions['A:acceptance-invoice-issue'].phase, 'unknown');
   const loaded = new Ledger(join(dir, 'ledger.json'), run); await loaded.load();
@@ -84,23 +83,23 @@ test('invoice fixture creates a taxed order before drafting and replays interrup
 }));
 
 test('invoice fixtures use card by default and request only the explicit provider policy', async t => {
-  type Options = NonNullable<NonNullable<CreateInvoiceRequestInput['collection']>['payment_policy']>['enabled_payment_options'];
+  type Options = NonNullable<NonNullable<CreateInvoiceRequest['collection']>['payment_policy']>['enabled_payment_options'];
   const cases: { name: string; options?: Options; expected: Options; merchantOptions: Options }[] = [
     { name: 'card works without ACH enabled', expected: ['card'], merchantOptions: ['card', 'apple_pay', 'google_pay', 'affirm'] },
     { name: 'Affirm does not request ACH', options: ['card', 'affirm'], expected: ['card', 'affirm'], merchantOptions: ['card', 'affirm'] },
     { name: 'ACH does not request Affirm', options: ['card', 'ach_debit'], expected: ['card', 'ach_debit'], merchantOptions: ['card', 'ach_debit'] },
   ];
   for (const item of cases) await t.test(item.name, async () => setup(async ledger => {
-    const zero = { amount: '0' as const, currency: 'USD' }, total = { amount: '12000' as const, currency: 'USD' };
+    const zero = { amount: 0 as const, currency: 'USD' }, total = { amount: 12000 as const, currency: 'USD' };
     const order: Order = {has_unshipped_quantity:false,is_on_payment_terms:false,loyalty:null,placed_on_account_at:null,active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
       version: 1, charges: [], checkout_session_ids: [], discounts: [], fulfillments: [], gift_card_settlements: [], gift_card_tender_enabled: true, gift_cards: [], governing_delivery_selection_id: null, payment_intent_ids: [], refund_ids: [], return_credit_settlements: [], tips: [], order_id: 'ord_UNIT_FAKE',  status: 'open', payment_status: 'unpaid', refund_status: 'none', line_items: [],
       pricing_amounts: { additive_tax_money: zero, inclusive_tax_money: zero, charge_money: zero, discount_money: zero, requested_tip_money: zero, subtotal_money: total, tax_money: zero, total_money: total },
-      settlement_amounts: {dispute_lost_money:{amount:'0',currency:'USD'},disputed_money:{amount:'0',currency:'USD'},overpaid_money:{amount:'0',currency:'USD'},released_money:{amount:'0',currency:'USD'},removed_money:{amount:'0',currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
+      settlement_amounts: {dispute_lost_money:{amount:0,currency:'USD'},disputed_money:{amount:0,currency:'USD'},overpaid_money:{amount:0,currency:'USD'},released_money:{amount:0,currency:'USD'},removed_money:{amount:0,currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
       tax: { enabled: true, mode: 'automatic', status: 'calculated',  },
     };
-    const invoiceFixture: Invoice = {idempotency_key:null,placing_checkout_session_id:null,settlement_amounts:{credited_money:zero,currently_due_money:zero,late_fee_money:zero,net_collected_money:{amount:'0',currency:'USD'},outstanding_money:total,paid_money:zero,refunded_money:zero,written_off_money:zero},pricing_amounts:{subtotal_money:total,total_money:total,discount_money:{amount:'0',currency:'USD'},charge_money:{amount:'0',currency:'USD'},requested_tip_money:{amount:'0',currency:'USD'},tax_money:{amount:'0',currency:'USD'},additive_tax_money:{amount:'0',currency:'USD'},inclusive_tax_money:{amount:'0',currency:'USD'}},created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',supported_actions:[], cc_emails: [], collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: ['card'] } }, external_reference_id: null, footer: null, memo: null,  payment_due: { type: 'date', due_date: '2000-01-15' }, po_number: null, recipient_email: null, reference: null, schedule_entries: [], scheduled_issue_at: null, service_date: null, subscription_id: null,   invoice_id: 'inv_UNIT_FAKE', order_id: order.order_id, merchant_id: config.pins.A.merchantId, status: 'draft', version: 1, collection_block_status: 'none',      refund_status: 'none', is_overdue: false, late_fees: [], reminders_paused: false };
+    const invoiceFixture: Invoice = {idempotency_key:null,placing_checkout_session_id:null,settlement_amounts:{credited_money:zero,currently_due_money:zero,late_fee_money:zero,net_collected_money:{amount:0,currency:'USD'},outstanding_money:total,paid_money:zero,refunded_money:zero,written_off_money:zero},pricing_amounts:{subtotal_money:total,total_money:total,discount_money:{amount:0,currency:'USD'},charge_money:{amount:0,currency:'USD'},requested_tip_money:{amount:0,currency:'USD'},tax_money:{amount:0,currency:'USD'},additive_tax_money:{amount:0,currency:'USD'},inclusive_tax_money:{amount:0,currency:'USD'}},created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',supported_actions:[], cc_emails: [], collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: ['card'] } }, external_reference_id: null, footer: null, memo: null,  payment_due: { type: 'date', due_date: '2000-01-15' }, po_number: null, recipient_email: null, reference: null, schedule_entries: [], scheduled_issue_at: null, service_date: null, subscription_id: null,   invoice_id: 'inv_UNIT_FAKE', order_id: order.order_id, merchant_id: config.pins.A.merchantId, status: 'draft', version: 1, collection_block_status: 'none',      refund_status: 'none', is_overdue: false, late_fees: [], reminders_paused: false };
     let policy: InvoicePaymentPolicy | undefined;
-    const client = new Client({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxAttempts: 1, transport: async (input, init) => {
+    const client = new Flint({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxRetries:0, fetch:async (input, init) => {
       const path = new URL(String(input)).pathname, body = JSON.parse(String(init!.body));
       assert.equal(init!.method, 'POST');
       assert.ok(new Headers(init!.headers).get('Idempotency-Key'));
@@ -129,7 +128,7 @@ test('invoice draft refuses absent, unowned or foreign-sandbox source orders bef
   let calls = 0;
   const clients = { config, writable: async () => ({ invoices: { create: async () => { calls++; } } }) } as unknown as VerifiedClients;
   const operator = new Operator(clients, ledger, {} as Fixtures);
-  const input: CreateInvoiceRequestInput = { type: 'order', order_id: 'ord_UNIT_FAKE' };
+  const input: CreateInvoiceRequest = { type: 'order', order_id: 'ord_UNIT_FAKE' };
   const step: PlanStep = { name: 'invoice-draft', sandbox: 'A', operation: 'invoices.create', args: [input], creates: [{ path: 'invoice_id', type: 'invoice', cleanup: 'invoice', reviewAt: '2000-02-01T00:00:00Z' }], purpose: 'unit-invoice' };
   await assert.rejects(() => operator.execute(step), { code: 'RUN_RESOURCE_AUTHORITY_REQUIRED' });
   for (const ownership of [{ sandbox: 'A' as const, owned: false }, { sandbox: 'B' as const, owned: true }]) {
@@ -141,7 +140,7 @@ test('invoice draft refuses absent, unowned or foreign-sandbox source orders bef
 
 test('quick-pay invoice drafts still require tracking their newly created orders', () => {
   const operator = new Operator({ config } as unknown as VerifiedClients, new Ledger('/unused', run), {} as Fixtures);
-  const input: CreateInvoiceRequestInput = { type: 'quick_pay', quick_pay: { line_items: [{ type: 'custom', name: 'Service', quantity: 1, unit_price_money: { amount: '12000' as const, currency: 'USD' }, fulfillment: { requirement: 'none' }, tax: { taxable: true } }] } };
+  const input: CreateInvoiceRequest = { type: 'quick_pay', quick_pay: { line_items: [{ type: 'custom', name: 'Service', quantity: 1, unit_price_money: { amount: 12000 as const, currency: 'USD' }, fulfillment: { requirement: 'none' }, tax: { taxable: true } }] } };
   const step: PlanStep = { name: 'quick-invoice', sandbox: 'A', operation: 'invoices.create', args: [input], creates: [{ path: 'invoice_id', type: 'invoice', cleanup: 'invoice', reviewAt: '2000-02-01T00:00:00Z' }], purpose: 'unit-invoice' };
   assert.throws(() => operator.validate(step), { code: 'ALL_CREATED_RESOURCES_MUST_BE_TRACKED' });
   operator.validate({ ...step, creates: [...step.creates, { path: 'order_id', type: 'order', cleanup: 'review', reviewAt: '2000-02-01T00:00:00Z' }] });
@@ -153,8 +152,8 @@ function subscriptionPlanStep(quantity: unknown = 1): PlanStep {
     line_items: [{ type: 'variant', variant_id: 'var_UNIT_FAKE', quantity, modifiers: [{ type: 'catalog', modifier_id: 'mod_UNIT_FAKE', quantity: 1 }] }],
   }], creates: [{ path: 'subscription_plan_id', type: 'plan', cleanup: 'review', reviewAt: '2000-02-01T00:00:00Z' }], purpose: 'unit-plan' };
 }
-const subscriptionUpdate: UpdateSubscriptionRequestInput = { metadata: { e2e_run: run }, expected_version: 1 };
-const subscriptionCheckout: CreateCheckoutSessionRequestInput = { type: 'subscription_plan', subscription_plan_id: 'plan_UNIT_FAKE', subscription_terms: { billing_interval: 'monthly', billing_interval_count: 2 } };
+const subscriptionUpdate: UpdateSubscriptionRequest = { metadata: { e2e_run: run }, expected_version: 1 };
+const subscriptionCheckout: CreateCheckoutSessionRequest = { type: 'subscription_plan', subscription_plan_id: 'plan_UNIT_FAKE', subscription_terms: { billing_interval: 'monthly', billing_interval_count: 2 } };
 function subscriptionUpdateStep(body: unknown = subscriptionUpdate): PlanStep {
   return { name: 'numeric-update', sandbox: 'A', operation: 'subscriptions.update', args: ['sub_UNIT_FAKE', body], creates: [], purpose: 'unit-update' };
 }
@@ -165,20 +164,20 @@ async function ownSubscription(ledger: Ledger) {
   await ledger.record({ resource: 'sub_UNIT_FAKE', type: 'subscription', mode: 'test', sandbox: 'A', merchant: 'mer_PLACEHOLDER', sandboxId: 'test_PLACEHOLDER_A', createdBy: run, purpose: 'unit', cleanup: 'subscription', owner: 'unit', reviewAt: '2000-02-01T00:00:00Z', owned: true });
 }
 test('subscription plan numeric line quantity executes through applyPlan and the durable ledger', async () => setup(async (ledger, dir) => {
-  const input: CreateSubscriptionPlanRequestInput = {
+  const input: CreateSubscriptionPlanRequest = {
     name: 'Unit subscription', billing_interval: 'monthly', billing_interval_count: 1, currency: 'USD',
     line_items: [{ type: 'variant', variant_id: 'var_UNIT_FAKE', quantity: 1, modifiers: [{ type: 'catalog', modifier_id: 'mod_UNIT_FAKE', quantity: 1 }] }],
   };
   const step = { ...subscriptionPlanStep(), args: [input] };
   let calls = 0;
-  const fake = { subscriptionPlans: { create: async (body: CreateSubscriptionPlanRequestInput, options: { idempotencyKey: string }) => {
+  const fake = { subscriptionPlans: { create: (body: CreateSubscriptionPlanRequest, options: { idempotencyKey: string }) => ({ withResponse: async () => {
     calls++; assert.deepEqual(body, input);
     const durable = new Ledger(join(dir, 'ledger.json'), run); await durable.load();
     assert.equal(durable.state.actions['A:numeric-plan'].phase, 'unknown');
     assert.deepEqual(durable.state.actions['A:numeric-plan'].args, [input]);
     assert.equal(durable.state.actions['A:numeric-plan'].key, options.idempotencyKey);
-    return Object.defineProperty({ type: 'subscription_plan', subscription_plan_id: 'plan_UNIT_FAKE' },'lastResponse',{value:{ requestId: 'req_UNIT_FAKE' },configurable:true});
-  } } };
+    return ({ data: { type: 'subscription_plan', subscription_plan_id: 'plan_UNIT_FAKE' }, response: { requestId: 'req_UNIT_FAKE' } });
+  } }) } };
   const clients = { config, writable: async () => fake } as unknown as VerifiedClients;
   const operator = new Operator(clients, ledger, {} as Fixtures);
   operator.validate(step); assert.equal(calls, 0);
@@ -197,14 +196,14 @@ test('subscription plan numeric line quantity executes through applyPlan and the
 test('subscription update retains exact version and run-owned authority through execute', async () => setup(async (ledger, dir) => {
   const input = subscriptionUpdate, step = subscriptionUpdateStep();
   let calls = 0;
-  const fake = { subscriptions: { update: async (id: string, body: UpdateSubscriptionRequestInput, options: { idempotencyKey: string }) => {
+  const fake = { subscriptions: { update: (id: string, body: UpdateSubscriptionRequest, options: { idempotencyKey: string }) => ({ withResponse: async () => {
     calls++; assert.equal(id, 'sub_UNIT_FAKE'); assert.deepEqual(body, input);
     const durable = new Ledger(join(dir, 'ledger.json'), run); await durable.load();
     assert.equal(durable.state.actions['A:numeric-update'].phase, 'unknown');
     assert.deepEqual(durable.state.actions['A:numeric-update'].args, [id, input]);
     assert.equal(durable.state.actions['A:numeric-update'].key, options.idempotencyKey);
-    return Object.defineProperty({ subscription_id: id, metadata: body.metadata, version: 2 },'lastResponse',{value:{},configurable:true});
-  } } };
+    return ({ data: { subscription_id: id, metadata: body.metadata, version: 2 }, response: {} });
+  } }) } };
   const clients = { config, writable: async () => fake } as unknown as VerifiedClients;
   const operator = new Operator(clients, ledger, {} as Fixtures);
   await assert.rejects(() => operator.execute(step), { code: 'RUN_RESOURCE_AUTHORITY_REQUIRED' });
@@ -219,14 +218,14 @@ test('subscription update retains exact version and run-owned authority through 
 test('subscription checkout restart replays the same key and terms to recover its redacted session ID', async () => setup(async (ledger, dir) => {
   const input = subscriptionCheckout, step = subscriptionCheckoutStep();
   let calls = 0; const keys: string[] = [];
-  const fake = { checkoutSessions: { create: async (body: CreateCheckoutSessionRequestInput, options: { idempotencyKey: string }) => {
+  const fake = { checkoutSessions: { create: (body: CreateCheckoutSessionRequest, options: { idempotencyKey: string }) => ({ withResponse: async () => {
     calls++; keys.push(options.idempotencyKey); assert.deepEqual(body, input);
     const durable = new Ledger(join(dir, 'ledger.json'), run); await durable.load();
     assert.equal(durable.state.actions['A:numeric-checkout'].phase, 'unknown');
     assert.deepEqual(durable.state.actions['A:numeric-checkout'].args, [input]);
     assert.equal(durable.state.actions['A:numeric-checkout'].key, options.idempotencyKey);
-    return Object.defineProperty({ checkout_session: { checkout_session_id: 'cs_UNIT_FAKE' } },'lastResponse',{value:{},configurable:true});
-  } } };
+    return ({ data: { checkout_session: { checkout_session_id: 'cs_UNIT_FAKE' } }, response: {} });
+  } }) } };
   const clients = { config, writable: async () => fake } as unknown as VerifiedClients;
   const operator = new Operator(clients, ledger, {} as Fixtures);
   operator.validate(step); await operator.execute(step);
@@ -268,7 +267,7 @@ test('a subscription quantity Flint no longer accepts fails the dry run before j
 }));
 test('all SDK counters use safe integer numbers, while decimal and unsafe counters are refused',async()=>setup(async ledger=>{
   const operator=new Operator({config} as VerifiedClients,ledger,{} as Fixtures);
-  const order:PlanStep={name:'numeric-order',sandbox:'A',operation:'orders.create',args:[{line_items:[{type:'custom',name:'Unit line',quantity:1,unit_price_money:{amount:'100',currency:'USD'}}]}],creates:[{path:'order_id',type:'order',cleanup:'review',reviewAt:'2000-02-01T00:00:00Z'}],purpose:'unit-order'};
+  const order:PlanStep={name:'numeric-order',sandbox:'A',operation:'orders.create',args:[{line_items:[{type:'custom',name:'Unit line',quantity:1,unit_price_money:{amount:100,currency:'USD'}}]}],creates:[{path:'order_id',type:'order',cleanup:'review',reviewAt:'2000-02-01T00:00:00Z'}],purpose:'unit-order'};
   operator.validate(order);
   for(const value of ['1',1.5,Number.MAX_SAFE_INTEGER+1]){order.args[0].line_items[0].quantity=value;assert.throws(()=>operator.validate(order),{code:'EXACT_FIXTURE_INTEGER_REQUIRED'});}
 }));
@@ -329,7 +328,7 @@ test('external gift funding uses a sanctioned customer ID read through the publi
   const id = 'cus_FUNDING_PLACEHOLDER';
   await ledger.record({ resource: id, type: 'customer', mode: 'test', sandbox: 'A', merchant: 'mer_PLACEHOLDER', sandboxId: 'test_PLACEHOLDER_A', createdBy: run, purpose: 'supplied-fixture', cleanup: 'review', owner: 'unit', reviewAt: '2000-02-01T00:00:00Z', owned: false });
   let buyerId: string | undefined;
-  const fake = { customers: { get: async (value: string) => { assert.equal(value, id); return { customer_id: id }; } }, giftCards: { create: async (body: any) => { buyerId = body.funding.source.buyer_id; return Object.defineProperty({ gift_card: { gift_card_id: 'gift_PLACEHOLDER' }, code: 'GIFT-PLACEHOLDER' },'lastResponse',{value:{},configurable:true}); } } };
+  const fake = { customers: { get: async (value: string) => { assert.equal(value, id); return { customer_id: id }; } }, giftCards: { create: (body: any) => ({ withResponse: async () => { buyerId = body.funding.source.buyer_id; return ({ data: { gift_card: { gift_card_id: 'gift_PLACEHOLDER' }, code: 'GIFT-PLACEHOLDER' }, response: {} }); } }) } };
   const clients = { config, clients: { A: fake }, writable: async () => fake } as unknown as VerifiedClients;
   const op = new Operator(clients, ledger, { values: { giftFundingCustomerId: id } } as unknown as Fixtures); await op.issueGiftCard('funded'); assert.equal(buyerId, id);
 }));
@@ -366,29 +365,29 @@ test('unsupported settings absence and null remain blocked before any write',asy
 test('challenge probe satisfies order tax and embedded checkout inputs through the published SDK without payment', async () => setup(async ledger => {
   const orderId = 'ord_UNIT_FAKE', sessionId = 'cs_UNIT_FAKE', paths: string[] = [];
   const origin = 'http://localhost:4100', returnUrl = `${origin}/`;
-  const zero = { amount: '0' as const, currency: 'USD' }, total = { amount: '200' as const, currency: 'USD' };
+  const zero = { amount: 0 as const, currency: 'USD' }, total = { amount: 200 as const, currency: 'USD' };
   const order: Order = {has_unshipped_quantity:false,is_on_payment_terms:false,loyalty:null,placed_on_account_at:null,active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
     order_id: orderId, version: 5, charges: [], checkout_session_ids: [], discounts: [], fulfillments: [], gift_card_settlements: [], gift_card_tender_enabled: true, gift_cards: [], governing_delivery_selection_id: null, payment_intent_ids: [], refund_ids: [], return_credit_settlements: [], tips: [],  status: 'open', payment_status: 'unpaid', refund_status: 'none',
-    line_items: [{digital_delivery_url:null,license_key_quantity:0,refundable:{quantity:0,subtotal_money:{amount:'0',currency:'USD'},discount_money:{amount:'0',currency:'USD'},tax_money:{amount:'0',currency:'USD'},total_money:{amount:'0',currency:'USD'}},backordered_quantity:0,expected_ship_date:null,order_edit_id:null,order_id:'ord_UNIT_FAKE',payment_link_line_item_key:null,product_type:'service',release_date:null,removed_quantity:0,type:'custom', order_line_item_id: 'oli_UNIT_FAKE', name: 'Gift card verification probe', quantity: 1, categories: [], bundle_components: [], inventory_snapshot: null, modifiers: [], purchased_gift_cards: [], selected_options: [], refunded_quantity: 0, unit_price_money: total, base_subtotal_money: total, subtotal_money: total, tax_money: zero, total_money: total, discount_money: zero, modifier_total_money: zero, refunded_money: zero, tax: { taxable: false } }],
+    line_items: [{digital_delivery_url:null,license_key_quantity:0,refundable:{quantity:0,subtotal_money:{amount:0,currency:'USD'},discount_money:{amount:0,currency:'USD'},tax_money:{amount:0,currency:'USD'},total_money:{amount:0,currency:'USD'}},backordered_quantity:0,expected_ship_date:null,order_edit_id:null,order_id:'ord_UNIT_FAKE',payment_link_line_item_key:null,product_type:'service',release_date:null,removed_quantity:0,type:'custom', order_line_item_id: 'oli_UNIT_FAKE', name: 'Gift card verification probe', quantity: 1, categories: [], bundle_components: [], inventory_snapshot: null, modifiers: [], purchased_gift_cards: [], selected_options: [], refunded_quantity: 0, unit_price_money: total, base_subtotal_money: total, subtotal_money: total, tax_money: zero, total_money: total, discount_money: zero, modifier_total_money: zero, refunded_money: zero, tax: { taxable: false } }],
     pricing_amounts: { additive_tax_money: zero, inclusive_tax_money: zero, charge_money: zero, discount_money: zero, requested_tip_money: zero, subtotal_money: total, tax_money: zero, total_money: total },
-    settlement_amounts: {dispute_lost_money:{amount:'0',currency:'USD'},disputed_money:{amount:'0',currency:'USD'},overpaid_money:{amount:'0',currency:'USD'},released_money:{amount:'0',currency:'USD'},removed_money:{amount:'0',currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
+    settlement_amounts: {dispute_lost_money:{amount:0,currency:'USD'},disputed_money:{amount:0,currency:'USD'},overpaid_money:{amount:0,currency:'USD'},released_money:{amount:0,currency:'USD'},removed_money:{amount:0,currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
     tax: { enabled: true, mode: 'automatic', status: 'calculated',  },
   };
-  const session: CheckoutSession = {can_apply_promotion_code:true,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],merchant_id:'mer_UNIT_FAKE',supported_actions:[],updated_at:'2000-01-01T00:00:00Z', checkout_session_id: sessionId, order_id: orderId, status: 'open', surface: 'headless', page_origin: origin, payment_return_url: returnUrl, payments: { enabled_payment_options: ['card', 'affirm'] }, delivery_method_ids: [], delivery_selection_required: false, problems: [], is_in_recovery: false, type: 'order', version: 1 };
-  const client = new Client({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxAttempts: 1, transport: async (input, init) => {
+  const session: CheckoutSession = {completion_outcome:null,subscription_ids:[],can_apply_promotion_code:true,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],merchant_id:'mer_UNIT_FAKE',supported_actions:[],updated_at:'2000-01-01T00:00:00Z', checkout_session_id: sessionId, order_id: orderId, status: 'open', surface: 'headless', page_origin: origin, payment_return_url: returnUrl, payments: { enabled_payment_options: ['card', 'affirm'] }, delivery_method_ids: [], delivery_selection_required: false, problems: [], is_in_recovery: false, type: 'order', version: 1 };
+  const client = new Flint({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxRetries:0, fetch:async (input, init) => {
     const path = new URL(String(input)).pathname, method = init!.method!, headers = new Headers(init!.headers);
     const body = init!.body ? JSON.parse(String(init!.body)) : undefined;
     paths.push(`${method} ${path}`);
     if (method === 'POST') assert.ok(headers.get('Idempotency-Key'));
     if (method === 'POST' && path === '/v1/orders') {
       // An enabled merchant tax default requires explicit ad hoc line taxability.
-      if (typeof body.line_items[0]?.tax?.taxable !== 'boolean') return Response.json({ request_id: 'req_UNIT_FAKE', error: { type: 'validation', code: 'ORDER_LINE_ITEM_TAX_INPUT_REQUIRED', message: 'Explicit line-item taxability is required.' } }, { status: 400 });
+      if (typeof body.line_items[0]?.tax?.taxable !== 'boolean') return Response.json({ request_id: 'req_UNIT_FAKE', error: refusal('ORDER_LINE_ITEM_TAX_INPUT_REQUIRED', 'Explicit line-item taxability is required.') }, { status: 400 });
       assert.deepEqual(body, { line_items: [{ type: 'custom', name: 'Gift card verification probe', quantity: 1, unit_price_money: { amount: 200, currency: 'USD' }, fulfillment: { requirement: 'none' }, tax: { taxable: false } }], metadata: { e2e_run: run } });
       return Response.json({ request_id: 'req_UNIT_FAKE', data: order });
     }
     if (method === 'POST' && path === '/v1/checkout-sessions') {
       // Embedded checkout inherits Affirm, which requires a clean return destination.
-      if (!body.payment_return_url) return Response.json({ request_id: 'req_UNIT_FAKE', error: { type: 'validation', code: 'EMBEDDED_PAYMENT_RETURN_URL_REQUIRED', message: 'Embedded Affirm checkout requires a success redirect URL.' } }, { status: 400 });
+      if (!body.payment_return_url) return Response.json({ request_id: 'req_UNIT_FAKE', error: refusal('EMBEDDED_PAYMENT_RETURN_URL_REQUIRED', 'Embedded Affirm checkout requires a success redirect URL.') }, { status: 400 });
       assert.deepEqual(body, { type: 'order', order_id: orderId, surface: 'headless', page_origin: origin, payment_return_url: returnUrl });
       return Response.json({ request_id: 'req_UNIT_FAKE', data: { ...session, checkout_auth_token: 'fixture authority' } });
     }
@@ -399,7 +398,7 @@ test('challenge probe satisfies order tax and embedded checkout inputs through t
       assert.equal(headers.get('X-Checkout-Session-Secret'), null);
       assert.equal(body.expected_version, 5);
       assert.match(body.code, /^E2ENOPE[A-Za-z0-9_-]{16}$/);
-      return Response.json({ request_id: 'req_UNIT_FAKE', error: { type: 'validation', code: 'GIFT_CARD_CHALLENGE_REQUIRED', message: 'Complete the verification challenge.' } }, { status: 400 });
+      return Response.json({ request_id: 'req_UNIT_FAKE', error: refusal('GIFT_CARD_CHALLENGE_REQUIRED', 'Complete the verification challenge.') }, { status: 400 });
     }
     assert.equal(method, 'POST'); assert.equal(path, `/v1/checkout-sessions/${sessionId}/close`);
     assert.deepEqual(body, {});
@@ -414,7 +413,7 @@ test('challenge probe satisfies order tax and embedded checkout inputs through t
 
 for(const trips of [true,false])test(`challenge trip ${trips?'proves a shared dimension':'fails at the bounded lookup limit'} without merchant apply or persisted codes`,async()=>setup(async(ledger,dir)=>{
  let sessionCount=0,lookups=0;const requests:any[]=[],codes:string[]=[];
- const fake={orders:{get:async()=>({version:5}),applyGiftCard:async(_id:string,body:any,options:any)=>{lookups++;requests.push(options);codes.push(body.code);assert.match(body.code,/^E2ENOPE[A-Za-z0-9_-]{16}$/);assert.equal('Flint-Gift-Card-Challenge'in body,false);const code=trips&&(sessionCount>1||lookups===2)?'GIFT_CARD_CHALLENGE_REQUIRED':'GIFT_CARD_UNAVAILABLE';throw new errors.InvalidRequestError('fixture',{outcome:'response',retryAllowed:false,...({status:400,headers:{},attempts:1,durationMs:1}),code:code});}},checkoutSessions:{close:async()=>({})}};
+ const fake={orders:{get:async()=>({version:5}),applyGiftCard:async(_id:string,body:any,options:any)=>{lookups++;requests.push(options);codes.push(body.code);assert.match(body.code,/^E2ENOPE[A-Za-z0-9_-]{16}$/);assert.equal('Flint-Gift-Card-Challenge'in body,false);const code=trips&&(sessionCount>1||lookups===2)?'GIFT_CARD_CHALLENGE_REQUIRED':'GIFT_CARD_UNAVAILABLE';throw new FlintError('fixture',{status:400,code,outcome:'not_applied',retry:'none'});}},checkoutSessions:{close:async()=>({})}};
  const clients={config:{...config,origins:{storefrontA:'http://localhost:4100'}},writable:async()=>fake} as unknown as VerifiedClients,op=new Operator(clients,ledger,{} as Fixtures);
  op.execute=async step=>{
    const session=step.operation==='checkoutSessions.create';if(session)sessionCount++;const id=`${session?'cs':'ord'}_fixture_${sessionCount+(!session?1:0)}`;
@@ -422,7 +421,7 @@ for(const trips of [true,false])test(`challenge trip ${trips?'proves a shared di
    return {data:session?{checkout_session_id:id,checkout_auth_token:'fixture authority'}:{order_id:id}};
  };
  if(trips){await op.tripGiftChallenge();assert.equal(sessionCount,2);assert.equal(lookups,3);assert.ok(ledger.state.giftChallengeTrippedAt);await op.tripGiftChallenge();assert.equal(sessionCount,3);assert.equal(lookups,4);}else{await assert.rejects(()=>op.tripGiftChallenge(),{code:'CHALLENGE_TRIP_NOT_OBSERVED'});assert.equal(sessionCount,3);assert.equal(lookups,15);}
- assert.ok(requests.every(options=>options.authMode==='checkout'&&options.apiKey===undefined&&options.maxAttempts===1));assert.ok(ledger.state.resources.filter(resource=>resource.type==='checkout_session').every(resource=>resource.status==='CLEANED UP'));
+ assert.ok(requests.every(options=>options.token==='fixture authority'&&options.maxRetries===0));assert.ok(ledger.state.resources.filter(resource=>resource.type==='checkout_session').every(resource=>resource.status==='CLEANED UP'));
  const saved=await import('node:fs/promises').then(fs=>fs.readFile(join(dir,'ledger.json'),'utf8'));for(const code of codes)assert.equal(saved.includes(code),false);assert.equal(saved.includes('fixture authority'),false);
 }));
 
@@ -431,9 +430,9 @@ test('return proposals track the resolution before a replacement order exists', 
   const reviewAt = '2000-02-01T00:00:00Z';
   await ledger.record({ resource: 'ret_PLACEHOLDER', type: 'return', mode: 'test', sandbox: 'A', merchant: config.pins.A.merchantId, sandboxId: config.pins.A.sandboxId, createdBy: run, purpose: 'unit', cleanup: 'review', owner: 'unit', reviewAt, owned: true });
   let calls = 0;
-  const clients = { config, writable: async () => ({ returnResolutions: { create: async () => {
-    calls++; return Object.defineProperty({ return_resolution_id: 'rres_PLACEHOLDER', status: 'proposed' },'lastResponse',{value:{},configurable:true});
-  } } }) } as unknown as VerifiedClients;
+  const clients = { config, writable: async () => ({ returnResolutions: { create: () => ({ withResponse: async () => {
+    calls++; return ({ data: { return_resolution_id: 'rres_PLACEHOLDER', status: 'proposed' }, response: {} });
+  } }) } }) } as unknown as VerifiedClients;
   const op = new Operator(clients, ledger, {} as Fixtures);
   const step: PlanStep = { name: 'exchange-proposal', sandbox: 'A', operation: 'returnResolutions.create', args: [{return_id:'ret_PLACEHOLDER', resolution_type: 'exchange', line_items: [{ return_line_item_id: 'rtli_PLACEHOLDER', quantity: 1 }] }], creates: [{ type: 'return_resolution', path: 'return_resolution_id', cleanup: 'return_resolution', reviewAt }], purpose: 'unit-exchange' };
   assert.throws(() => op.validate({ ...step, creates: [] }), { code: 'ALL_CREATED_RESOURCES_MUST_BE_TRACKED' });
@@ -450,3 +449,7 @@ for(const initial of ['open','voided'] as const)test(`invoice cleanup recognizes
   await new Operator(clients,ledger,{} as Fixtures).cleanup();
   assert.equal(voids,initial==='open'?1:0);assert.equal(ledger.state.resources[0].status,'CLEANED UP');ledger.assertTracked();
 }));
+
+function refusal(code: string, message: string) {
+  return {code, message, type:'validation_error', error_source:'integration', doc_url:'https://example.invalid/errors', request_id:'req_'+'0'.repeat(26), outcome:'not_applied', remediation:{retry:'none'}};
+}

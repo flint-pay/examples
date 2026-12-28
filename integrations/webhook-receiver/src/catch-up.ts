@@ -1,7 +1,7 @@
-import type { Client, WebhookEvent } from '@flintpay/node';
+import type { Flint, WebhookEventRecord } from '@flintpay/sdk';
 import type { Auth } from './flint.ts';
 import { describeError } from './flint.ts';
-import { handledEventTypes, log, parseEnvelope, routing } from './events.ts';
+import { handledEventTypes, log, routing } from './events.ts';
 import type { Inbox } from './inbox.ts';
 
 const CURSOR = 'catch_up_cursor';
@@ -10,7 +10,7 @@ export const OVERLAP_MS = 10 * 60_000;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
 
-export type CatchUpDeps = { client: Client; auth: Auth; inbox: Inbox; endpointId?: string; lookbackHours: number };
+export type CatchUpDeps = { client: Flint; auth: Auth; inbox: Inbox; endpointId?: string; lookbackHours: number };
 export type CatchUpResult = { listed: number; recorded: number; unavailable: number; since: string };
 
 /**
@@ -33,11 +33,11 @@ export async function catchUp(deps: CatchUpDeps, now = Date.now()): Promise<Catc
       event_type: [eventType],
       ...(deps.endpointId ? { webhook_endpoint_id: deps.endpointId } : {}),
     };
-    let pages = 0;
-    for await (const page of deps.client.webhookEvents.listPages(params, deps.auth.merchant())) {
+    let count = 0;
+    for await (const item of deps.client.webhookEvents.list(params, deps.auth.merchant())) {
       // Stop rather than move the cursor past events that were never read.
-      if (++pages > MAX_PAGES) throw new Error(`More than ${MAX_PAGES * PAGE_SIZE} ${eventType} events since ${since}. Lower CATCH_UP_LOOKBACK_HOURS.`);
-      for (const item of page.data) await recordMissing(deps, item, now, result);
+      if (++count > MAX_PAGES * PAGE_SIZE) throw new Error(`More than ${MAX_PAGES * PAGE_SIZE} ${eventType} events since ${since}. Lower CATCH_UP_LOOKBACK_HOURS.`);
+      await recordMissing(deps, item, now, result);
     }
   }
   // Move the cursor only after every type was read to the end. A failed run is repeated from the same point.
@@ -45,14 +45,13 @@ export async function catchUp(deps: CatchUpDeps, now = Date.now()): Promise<Catc
   return result;
 }
 
-async function recordMissing({ client, auth, inbox }: CatchUpDeps, item: WebhookEvent, now: number, result: CatchUpResult) {
+async function recordMissing({ client, auth, inbox }: CatchUpDeps, item: WebhookEventRecord, now: number, result: CatchUpResult) {
   result.listed++;
   const existing = inbox.event(item.webhook_event_id);
   if (existing && existing.status !== 'unavailable') return;
 
-  const detail = await client.webhookEvents.get(item.webhook_event_id, {}, auth.merchant());
-  const event = parseEnvelope(detail.data ? detail : undefined);
-  if (!event || event.webhook_event_id !== item.webhook_event_id) {
+  const event = await client.webhookEvents.get(item.webhook_event_id, {}, auth.merchant());
+  if (!event.data || event.webhook_event_id !== item.webhook_event_id) {
     // Flint omits the payload when the key can't read the event's resource, and after 14 days.
     if (inbox.recordUnavailable({
       webhookEventId: item.webhook_event_id,
@@ -70,7 +69,7 @@ async function recordMissing({ client, auth, inbox }: CatchUpDeps, item: Webhook
     eventType: event.event_type,
     source: 'catch_up',
     test: event.test,
-    payload: JSON.stringify(detail),
+    payload: JSON.stringify(event),
     createdAt: event.created_at,
     process: route.process,
     ignoredReason: route.process ? undefined : route.reason,

@@ -1,11 +1,9 @@
-import type {PendingPaymentAction,StripePaymentClientAction} from '@flintpay/node';
-import type {CheckoutSession,Order,OrderPaymentAttempt} from '@flintpay/node';
+import type {PendingPaymentAction,StripePaymentClientAction} from '@flintpay/sdk';
+import type {CheckoutSession,Order,OrderPaymentAttempt} from '@flintpay/sdk';
 import type {SourcedOrder} from '../payments/engine.ts';
-import {Model} from '@flintpay/node';
 const denied=new Set(['checkout_session_id','checkout_session_ids','superseding_checkout_session_id','recovery_payment_attempt_id','checkout_auth_token','secret','refresh_token','client_secret','client_action','customer_verification_id','internal_note','closed_reason','metadata','merchant_diagnostics','delivery_pinned_dependencies','external_reference_id','gift_card_challenge','page_origin']);
 const credential=/(?:flint_(?:test|live|cses|cref)_|ck(?:at|lt)_|whsec_|_secret_)/;
 export function buyerSafe(value:unknown):unknown {
-  if(value instanceof Model)return buyerSafe(value.toJSON());
   if(typeof value==='string')return credential.test(value)||/^cs_/.test(value)?undefined:value;
   if(Array.isArray(value))return value.map(buyerSafe).filter(item=>item!==undefined);
   if(value&&typeof value==='object'){

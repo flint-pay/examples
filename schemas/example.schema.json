@@ -106,7 +106,7 @@
           "properties": {
             "package": {
               "enum": [
-                "@flintpay/node",
+                "@flintpay/sdk",
                 "@flintpay/js"
               ]
             },

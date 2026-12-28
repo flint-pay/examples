@@ -67,7 +67,7 @@ export function Field({ id, label, hint, error, optional, testid, className, ref
   );
 }
 
-export function MoneyText({ value, text, testid }: { value: { amount: string; currency: string } | null | undefined; text: string; testid?: string }) {
+export function MoneyText({ value, text, testid }: { value: { amount: number; currency: string } | null | undefined; text: string; testid?: string }) {
   return (
     <span className="money" data-amount-minor={value?.amount} data-currency={value?.currency} data-testid={testid}>
       {text}

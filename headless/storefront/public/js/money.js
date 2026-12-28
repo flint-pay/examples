@@ -1,8 +1,8 @@
 // @ts-check
 // Pure money helpers shared by the server views and the browser. Amounts are
-// exact integer strings in minor units; no float arithmetic touches them.
+// exact integers in minor units.
 
-/** @typedef {{ amount: string, currency: string }} Money */
+/** @typedef {{ amount: number, currency: string }} Money */
 
 /** @type {Map<string, Intl.NumberFormat>} */
 const formatters = new Map();
@@ -18,7 +18,7 @@ function formatterFor(currency) {
 }
 
 /**
- * @param {string} amount
+ * @param {number} amount
  * @param {string} currency
  */
 export function minorToDecimal(amount, currency) {
@@ -46,22 +46,12 @@ export function formatMoney(money) {
 
 /** @param {Money | null | undefined} money */
 export function isZero(money) {
-  if (!money) return false;
-  try {
-    return BigInt(money.amount) === 0n;
-  } catch {
-    return false;
-  }
+  return !!money && money.amount === 0;
 }
 
 /** @param {Money | null | undefined} money */
 export function isPositive(money) {
-  if (!money) return false;
-  try {
-    return BigInt(money.amount) > 0n;
-  } catch {
-    return false;
-  }
+  return !!money && money.amount > 0;
 }
 
 /**

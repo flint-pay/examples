@@ -1,13 +1,13 @@
-import type {Client,CreateCustomerVerificationRequestInput} from '@flintpay/node';
-import {SdkError,errors} from '@flintpay/node';
+import type {Flint,CreateCustomerVerificationRequest} from '@flintpay/sdk';
+import {FlintError} from '@flintpay/sdk';
 import type {Auth} from './auth.ts';
 import {IdentityStore,digest,randomReference} from '../identity/index.ts';
 import type {User,Session} from '../identity/index.ts';
 import {LocalError,condition,unknownOutcome} from './errors.ts';
 type VerificationRequest={user_id:string;sandbox_id:string;sequence:number;idempotency_key:string|null;body:string|null};
 export class IdentityBinding {
-  client:Client;auth:Auth;identity:IdentityStore;sandboxId:string;
-  constructor(client:Client,auth:Auth,identity:IdentityStore,sandboxId:string){
+  client:Flint;auth:Auth;identity:IdentityStore;sandboxId:string;
+  constructor(client:Flint,auth:Auth,identity:IdentityStore,sandboxId:string){
     this.client=client;this.auth=auth;this.identity=identity;this.sandboxId=sandboxId;
     // Keep uncertain issuances recoverable when their identity session is replaced.
     identity.db.exec('CREATE TABLE IF NOT EXISTS storefront_verification_requests(user_id TEXT NOT NULL,sandbox_id TEXT NOT NULL,sequence INTEGER NOT NULL DEFAULT 0,idempotency_key TEXT,body TEXT,PRIMARY KEY(user_id,sandbox_id))');
@@ -20,7 +20,7 @@ export class IdentityBinding {
     if(!current||current.user_id!==session.user_id)throw new LocalError('SESSION_ENDED',401);
     return this.identity.pending(current);
   }
-  reserveVerification(user:User,session:Session,body:CreateCustomerVerificationRequestInput):VerificationRequest|undefined{
+  reserveVerification(user:User,session:Session,body:CreateCustomerVerificationRequest):VerificationRequest|undefined{
     this.identity.db.exec('BEGIN IMMEDIATE');
     try{
       const prior=this.pending(session);
@@ -40,8 +40,8 @@ export class IdentityBinding {
   async send(user:User,session:Session){
     const prior=this.pending(session);const outstanding=this.verificationRequest(user);
     if(!outstanding?.idempotency_key&&prior&&Date.now()-prior.created_at<30_000)return;
-    let body:CreateCustomerVerificationRequestInput;
-    if(outstanding?.body)body=JSON.parse(outstanding.body) as CreateCustomerVerificationRequestInput;
+    let body:CreateCustomerVerificationRequest;
+    if(outstanding?.body)body=JSON.parse(outstanding.body) as CreateCustomerVerificationRequest;
     else{
       let customers=await this.client.customers.list({email:user.email,page_size:2},this.auth.merchant());
       if(customers.data.length>1)throw new LocalError('CUSTOMER_BINDING_AMBIGUOUS',409);
@@ -58,12 +58,12 @@ export class IdentityBinding {
     }
     if(this.identity.customerBoundElsewhere(user.user_id,this.sandboxId,body.customer_id))throw new LocalError('CUSTOMER_ALREADY_BOUND',409);
     const request=this.reserveVerification(user,session,body);if(!request)return;
-    body=JSON.parse(request.body!) as CreateCustomerVerificationRequestInput;
+    body=JSON.parse(request.body!) as CreateCustomerVerificationRequest;
     if(this.identity.customerBoundElsewhere(user.user_id,this.sandboxId,body.customer_id))throw new LocalError('CUSTOMER_ALREADY_BOUND',409);
     let verification;
     try{verification=await this.client.customerVerifications.create(body,this.auth.merchant(request.idempotency_key!));}
     catch(error){
-      if(error instanceof SdkError&&error.outcome==='response'&&!unknownOutcome(error))this.releaseVerification(request);
+      if(error instanceof FlintError&&error.outcome==='not_applied')this.releaseVerification(request);
       throw error;
     }
     this.identity.db.exec('BEGIN IMMEDIATE');

@@ -10,7 +10,7 @@
     "node": ">=24"
   },
   "status": "beta",
-  "status_note": "Uses the @flintpay/node 9.0.0-beta.2 SDK.",
+  "status_note": "Uses the @flintpay/sdk 10.0.0-beta.1 SDK.",
   "guides": [
     {
       "title": "Build your own customer account",
@@ -27,8 +27,8 @@
   ],
   "requires": {
     "flint_sdk": {
-      "package": "@flintpay/node",
-      "version": "9.0.0-beta.2"
+      "package": "@flintpay/sdk",
+      "version": "10.0.0-beta.1"
     },
     "stripe_js": true,
     "stripe_test_mode": true,

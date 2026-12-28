@@ -8,7 +8,7 @@ import type {CheckoutRecord} from '../../src/server/store/db.ts';
 import {Checkouts} from '../../src/server/flint/checkouts.ts';
 import {Carts} from '../../src/server/store/cart.ts';
 import type {Cart} from '../../src/server/store/cart.ts';
-import type {Order} from '@flintpay/node';
+import type {Order} from '@flintpay/sdk';
 
 test('resource locks serialize independent SQLite connections and release ownership',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'storefront-lock-'));const first=new Store(join(directory,'app.sqlite'));const second=new Store(join(directory,'app.sqlite'));const events:string[]=[];

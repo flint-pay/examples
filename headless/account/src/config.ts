@@ -1,4 +1,4 @@
-export const SDK_VERSION='9.0.0-beta.2';
+export const SDK_VERSION='10.0.0-beta.1';
 import {readBuild} from './build.ts';
 import type {Build} from './build.ts';
 import {isIP} from 'node:net';

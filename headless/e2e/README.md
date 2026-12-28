@@ -1,6 +1,6 @@
 # Headless storefront and account acceptance
 
-This package holds the acceptance harness for the headless storefront and account examples. It drives the real apps in Chromium against two Flint staging sandboxes, reads a real inbox, and uses the published `@flintpay/node` package pinned to `9.0.0-beta.2`. It runs on Node 24 with no build step.
+This package holds the acceptance harness for the headless storefront and account examples. It drives the real apps in Chromium against two Flint staging sandboxes, reads a real inbox, and uses the published `@flintpay/sdk` package pinned to `10.0.0-beta.1`. It runs on Node 24 with no build step.
 
 **Status: no staging, API, provider, browser, or email run has been executed.** What exists today is code that type checks, static checks of the scenario inventory, and unit tests that use injected clients. Those tests exercise the harness's own safeguards. They are not acceptance evidence, and a passing unit run never counts as a row passing.
 
@@ -106,7 +106,7 @@ No trace, screenshot, video, HAR, HTML report, or raw JSON reporter is enabled, 
 These are recorded once as prerequisites. Rows that depend on them are `NOT RUN`.
 
 - **Runtime, source, and SDK:** a reachable staging runtime at the candidate build, a clean reviewed source checkout at the target commit, and the pinned SDK installed.
-- **Absent account settings restoration:** the pinned SDK accepts and preserves `customer_account: null`. The account setup script snapshots an absent `customer_account` as explicit absence and restores it by sending explicit `null`. It validates the restore request locally before any settings write.
+- **Absent account settings restoration:** the pinned SDK accepts and preserves `customer_account: null`. The account setup script snapshots an absent `customer_account` as explicit absence and restores it by sending explicit `null`.
 - **Gift card challenge:** `PRQ-GIFT-CHALLENGE` stays unresolved until a published SDK carries the public challenge flow and it is installed and verified. The harness has the guarded row and no way around the challenge.
 - **Sandbox readiness:** card and Affirm admission, ACH settlement and debit-email readiness, automatic tax, and workers, attested by the parent. A readiness statement expires after 24 hours.
 - **Device wallets** need a real Safari or Chrome wallet flow with an operator. **Microdeposit ACH** is outside the supported matrix and is never faked. ACH uses actual instant verification.

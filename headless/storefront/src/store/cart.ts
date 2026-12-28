@@ -54,14 +54,14 @@ export class Carts {
     });
   }
   async view(cart:Cart){
-    const catalog=await this.catalog.read();let subtotal=0n;let currency='USD';
+    const catalog=await this.catalog.read();let subtotal=0;let currency='USD';
     const lines=this.lines(cart).map(line=>{
       const item=catalog.products.find(item=>item.product.product_id===line.product_id);
       const variant=item?.variants.find(variant=>variant.variant_id===line.variant_id);
       if(!item||!variant)throw new LocalError('PRODUCT_UNAVAILABLE',409);
-      currency=variant.unit_price_money.currency;subtotal+=BigInt(variant.unit_price_money.amount)*BigInt(line.quantity);
+      currency=variant.unit_price_money.currency;subtotal+=variant.unit_price_money.amount*line.quantity;
       return {...line,item,variant};
     });
-    return {cart_id:cart.cart_id,lines,subtotal_money:{amount:subtotal.toString(),currency}};
+    return {cart_id:cart.cart_id,lines,subtotal_money:{amount:subtotal,currency}};
   }
 }

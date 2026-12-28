@@ -1,43 +1,20 @@
-import {errors} from '@flintpay/node';
-import { SdkError } from '@flintpay/node';
-import type { Client } from '@flintpay/node';
+import { FlintError } from '@flintpay/sdk';
+import type { Flint } from '@flintpay/sdk';
 import type { Auth } from './flint.ts';
 import { describeError } from './flint.ts';
 import type { Inbox } from './inbox.ts';
 
-/** The fields of the Flint event envelope this app reads. Unknown fields are kept in the stored payload. */
-export type Envelope = {
+type Envelope = {
   webhook_event_id: string;
   event_type: string;
-  mode: string;
   test: boolean;
-  created_at?: string;
-  data: Record<string, unknown>;
+  data?: { object?: { order_id?: unknown }; order_id?: unknown };
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** Returns the envelope, or undefined when the JSON is not a Flint event. */
-export function parseEnvelope(value: unknown): Envelope | undefined {
-  if (!isRecord(value) || !isRecord(value.data)) return undefined;
-  const { webhook_event_id: id, event_type: type, mode, test, created_at: createdAt } = value;
-  if (typeof id !== 'string' || !id || typeof type !== 'string' || !type || typeof mode !== 'string') return undefined;
-  if (test !== undefined && typeof test !== 'boolean') return undefined;
-  return {
-    webhook_event_id: id,
-    event_type: type,
-    mode,
-    test: test === true,
-    created_at: typeof createdAt === 'string' ? createdAt : undefined,
-    data: value.data,
-  };
-}
 
 /** A handler that failed for a reason a retry can't fix. The event is marked failed for review. */
 export class PermanentError extends Error {}
 
-export type HandlerContext = { client: Client; auth: Auth };
+export type HandlerContext = { client: Flint; auth: Auth };
 /**
  * A handler reads what it needs from Flint first, then returns the database writes to run. The writes run in
  * the same transaction that marks the event processed, so a crash can't record one without the other.
@@ -52,7 +29,7 @@ export type Handler = (event: Envelope, context: HandlerContext) => Promise<(inb
 export const handlers = {
   'order.paid': async (event, { client, auth }) => {
     // Keep processing stored deliveries from the previous payload version after upgrading.
-    const orderId = isRecord(event.data.object) ? event.data.object.order_id : event.data.order_id;
+    const orderId = event.data?.object?.order_id ?? event.data?.order_id;
     if (typeof orderId !== 'string' || !orderId) throw new PermanentError('order.paid without an order_id');
     const order = await client.orders.get(orderId, {}, auth.merchant());
     return (inbox) => {
@@ -79,7 +56,7 @@ export function routing(event: Pick<Envelope, 'event_type' | 'test'>): { process
 
 function permanent(error: unknown): boolean {
   if (error instanceof PermanentError) return true;
-  return error instanceof SdkError && (error instanceof errors.NotFoundError || error instanceof errors.InvalidRequestError || error instanceof errors.UnexpectedResponseError);
+  return error instanceof FlintError && (error.status === 404 || error.status === 400 || error.code === 'unreadable_response');
 }
 
 /** Processes one due event. Returns false when nothing was due. */
@@ -87,9 +64,9 @@ export async function processNext(inbox: Inbox, context: HandlerContext, now = D
   const row = inbox.claim(now());
   if (!row) return false;
   try {
-    const event = row.payload === null ? undefined : parseEnvelope(JSON.parse(row.payload));
+    const event: Envelope | undefined = row.payload === null ? undefined : JSON.parse(row.payload);
     const handler = event && handlerFor(event.event_type);
-    if (!event || !handler) throw new PermanentError('stored payload is not a handled Flint event');
+    if (!event || !handler || event.webhook_event_id !== row.webhook_event_id || event.event_type !== row.event_type) throw new PermanentError('stored payload is not a handled Flint event');
     const apply = await handler(event, context);
     const outcome = inbox.complete(row.webhook_event_id, apply, now());
     if (outcome !== undefined) log({ event: 'webhook_processed', webhook_event_id: row.webhook_event_id, event_type: row.event_type, outcome });

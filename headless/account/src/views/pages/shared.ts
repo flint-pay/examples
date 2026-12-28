@@ -15,7 +15,7 @@ import type {
   BuyerInvoice,
   Order,
   PaymentMethod,
-  ReturnResource,
+  Return,
   Subscription,
 } from '../types.ts';
 
@@ -87,7 +87,7 @@ export function invoiceStatusView(invoice: Pick<BuyerInvoice, 'status' | 'is_ove
 
 export type ReturnState = 'requested' | 'approved' | 'awaiting_payment' | 'completed' | 'canceled' | 'declined';
 
-export function returnState(ret: Pick<ReturnResource, 'status' | 'decision_status' | 'buyer_actions' | 'completion_blockers'>): ReturnState {
+export function returnState(ret: Pick<Return, 'status' | 'decision_status' | 'buyer_actions' | 'completion_blockers'>): ReturnState {
   if (ret.status === 'canceled') return 'canceled';
   if (ret.status === 'declined') return 'declined';
   if (ret.status === 'completed') return 'completed';

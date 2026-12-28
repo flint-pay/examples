@@ -4,7 +4,8 @@ import {mkdtempSync,rmSync,mkdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve,dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import type {MoneyValue,Order} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
+import type {Money,Order} from '@flintpay/sdk';
 import {readConfig} from '../../src/config.ts';
 import {createClient} from '../../src/flint/client.ts';
 import {createAuth} from '../../src/flint/auth.ts';
@@ -21,7 +22,7 @@ test('storefront public SDK sandbox journeys',{timeout:180_000},async t=>{
   const journals=process.env.E2E_INTEGRATION_JOURNAL_DIR;
   if(journals)mkdirSync(journals,{recursive:true,mode:0o700});
   const directory=mkdtempSync(join(journals??tmpdir(),'storefront-integration-'));const runId=randomUUID();const runtime=createApp({config:{...config,appDatabasePath:join(directory,'app.sqlite'),identityDatabasePath:join(directory,'identity.sqlite')},client,preflight:ready});
-  type State={checkout_ref:string;kind:'order'|'subscription';collection_kind:'processor'|'settlement'|'setup'|'unavailable';order:Order;approved_outstanding_money:MoneyValue;next:string;delivery_quote?:{choice_groups:Array<{delivery_choice_group_id:string;availability_status:string;options:Array<{delivery_option_id:string;type:string}>}>};pickup_locations?:Array<{pickup:{location:{location_id:string}}}>;delivery_selection?:{status:string}};
+  type State={checkout_ref:string;kind:'order'|'subscription';collection_kind:'processor'|'settlement'|'setup'|'unavailable';order:Order;approved_outstanding_money:Money;next:string;delivery_quote?:{choice_groups:Array<{delivery_choice_group_id:string;availability_status:string;options:Array<{delivery_option_id:string;type:string}>}>};pickup_locations?:Array<{pickup:{location:{location_id:string}}}>;delivery_selection?:{status:string}};
   type Result={state:State;next?:string;error?:{code:string};client_action?:unknown};
   const created:{ref:string;subscription_id?:string}[]=[];
   const session=runtime.identity.createSession();const cookie=`${config.cookieName}=${session.token}`;
@@ -60,7 +61,7 @@ test('storefront public SDK sandbox journeys',{timeout:180_000},async t=>{
     });
     await t.test('trial signup collects a setup payment method without charging',async()=>{
       const started=await request('/subscribe/coffee-club-trial',{});assert.equal(started.status,303);const ref=started.headers.get('location')!.split('/').at(-1)!;created.push({ref});
-      const contact=await request(`/checkout/${ref}/contact`,{name:'Integration buyer',email:`trial-${runId}@example.test`});assert.equal(contact.status,200);const current=await state(ref);assert.equal(current.collection_kind,'setup');assert.equal(current.approved_outstanding_money.amount,'0');
+      const contact=await request(`/checkout/${ref}/contact`,{name:'Integration buyer',email:`trial-${runId}@example.test`});assert.equal(contact.status,200);const current=await state(ref);assert.equal(current.collection_kind,'setup');assert.equal(current.approved_outstanding_money.amount,0);
       const setup=await pay(current,'pm_card_visa');assert.equal(setup.status,200);assert.equal(setup.result.next,'done');const read=await runtime.checkouts.read(ref);const subscription=await runtime.checkouts.subscription(read);assert.ok(subscription);assert.equal(subscription.status,'trialing');created.at(-1)!.subscription_id=subscription.subscription_id;
       assert.equal(setup.result.state.order.payment_intents?.filter(intent=>intent.status==='succeeded').length??0,0);
     });
@@ -72,14 +73,18 @@ test('storefront public SDK sandbox journeys',{timeout:180_000},async t=>{
         record=runtime.checkouts.record(createdCheckout.ref);const order=await client.orders.get(record.order_id!,undefined,auth.merchant());
         if(order.active_payment_attempt)await runtime.payments.cancel(record.checkout_ref);
         if(createdCheckout.subscription_id||order.subscription_id)await client.subscriptions.cancel(createdCheckout.subscription_id??order.subscription_id!,{cancel_immediately:true},auth.merchant(`integration-${runId}-${record.checkout_ref}-cancel`));
-        if(order.payment_status==='paid'&&BigInt(order.settlement_amounts.paid_money.amount)>0n)await client.refunds.create({refund_type:'full',order_id:order.order_id,reason:'other',metadata:{example_test_run:runId}},auth.merchant(`integration-${runId}-${record.checkout_ref}-refund`));
+        if(order.payment_status==='paid'&&order.settlement_amounts.paid_money.amount>0){
+          const params={refund_type:'full',order_id:order.order_id,reason:'other',metadata:{example_test_run:runId}} as const;
+          const key=`integration-${runId}-${record.checkout_ref}-refund`;
+          await runtime.checkouts.action(record,'refund',params,savedKey=>client.refunds.create(params,auth.merchant(savedKey)),key);
+        }
         if(record.checkout_session_id){const session=await client.checkoutSessions.get(record.checkout_session_id,undefined,auth.merchant());if(session.status==='open')await client.checkoutSessions.close(record.checkout_session_id,{},auth.merchant(`integration-${runId}-${record.checkout_ref}-close-checkout`));}
         if(order.status==='open')await client.orders.close(order.order_id,{},auth.merchant(`integration-${runId}-${record.checkout_ref}-close-order`));
-      }catch(error){incomplete.push({checkout_ref:createdCheckout.ref,order_id:record?.order_id,subscription_id:createdCheckout.subscription_id,error_code:error&&typeof error==='object'&&'code'in error?error.code:'cleanup_failed'});}
+      }catch(error){incomplete.push({checkout_ref:createdCheckout.ref,order_id:record?.order_id,subscription_id:createdCheckout.subscription_id,outcome:error instanceof FlintError?error.outcome:'unknown',error_code:error&&typeof error==='object'&&'code'in error?error.code:'cleanup_failed'});}
     }
     // The lifecycle adapter keeps the application's original durable requests
     // in its private run directory for reconciliation after uncertain outcomes.
-    runtime.store.close();runtime.identity.close();if(!journals)rmSync(directory,{recursive:true,force:true});
-    if(incomplete.length){const artifact=resolve(dirname(config.appDatabasePath),`integration-cleanup-${runId}.json`);mkdirSync(dirname(artifact),{recursive:true,mode:0o700});writeFileSync(artifact,JSON.stringify({sandbox_id:ready.sandboxId,resources:incomplete},null,2),{mode:0o600});throw new Error(`Integration cleanup needs attention. See ${artifact}.`);}
+    runtime.store.close();runtime.identity.close();if(!journals&&!incomplete.length)rmSync(directory,{recursive:true,force:true});
+    if(incomplete.length){const artifact=resolve(dirname(config.appDatabasePath),`integration-cleanup-${runId}.json`);mkdirSync(dirname(artifact),{recursive:true,mode:0o700});writeFileSync(artifact,JSON.stringify({sandbox_id:ready.sandboxId,journal:join(directory,'app.sqlite'),resources:incomplete},null,2),{mode:0o600});throw new Error(`Integration cleanup needs attention. See ${artifact}.`);}
   }
 });

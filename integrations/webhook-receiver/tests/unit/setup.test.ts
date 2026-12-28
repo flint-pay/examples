@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { WebhookEndpoint } from '@flintpay/node';
+import type { WebhookEndpoint } from '@flintpay/sdk';
 import { readConfig, validSigningSecret } from '../../src/config.ts';
 import { updateEnvFile } from '../../src/env-file.ts';
 import { planSetup } from '../../scripts/setup.ts';

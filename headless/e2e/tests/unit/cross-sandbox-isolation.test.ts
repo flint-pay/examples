@@ -31,10 +31,10 @@ function isolationHarness(t: TestContext, collision = false) {
           customers: { get: (id: string) => foreign('customer', id) },
           invoices: { get: (id: string) => foreign('invoice', id) },
         } },
-        writable: async (sandbox: string) => ({ orders: { create: async (body: unknown, options: { idempotencyKey: string }) => {
+        writable: async (sandbox: string) => ({ orders: { create: (body: unknown, options: { idempotencyKey: string }) => ({ withResponse: async () => {
           requests.push({ sandbox, body: structuredClone(body), key: options.idempotencyKey });
-          return Object.defineProperty({ order_id: `ord_UNIT_${collision ? 'COLLISION' : sandbox}_FAKE` },'lastResponse',{value:{ requestId: `req_UNIT_${sandbox}` },configurable:true});
-        } } }),
+          return ({ data: { order_id: `ord_UNIT_${collision ? 'COLLISION' : sandbox}_FAKE` }, response: { requestId: `req_UNIT_${sandbox}` } });
+        } }) } }),
       },
       execute: async (step: { sandbox: string; operation: string; args: unknown[] }) => {
         assert.equal(step.sandbox, 'B'); assert.equal(step.operation, 'customerSessions.create');
@@ -58,7 +58,7 @@ test('I-01 declares fixture taxability and preserves resource and cross-sandbox 
   assert.deepEqual(h.reads, ['order:ord_UNIT_FOREIGN_FAKE', 'customer:cus_UNIT_A_FAKE', 'invoice:inv_UNIT_FOREIGN_FAKE', 'buyer-order:ord_UNIT_FOREIGN_FAKE']);
   assert.deepEqual(h.requests, ['A', 'B'].map(sandbox => ({ sandbox, key: h.key, body: {
     external_reference_id: h.key,
-    line_items: [{ type: 'custom', name: 'Isolation acceptance service', quantity: 1, unit_price_money: { amount: '100', currency: 'USD' }, fulfillment: { requirement: 'none' }, tax: { taxable: true } }],
+    line_items: [{ type: 'custom', name: 'Isolation acceptance service', quantity: 1, unit_price_money: { amount: 100, currency: 'USD' }, fulfillment: { requirement: 'none' }, tax: { taxable: true } }],
   } })));
   assert.equal(h.journals.length, 2); assert.equal(h.journals[0].args, h.journals[1].args);
   for (const entry of h.journals) {

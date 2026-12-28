@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { SubscriptionPaymentRetry } from '@flintpay/node';
+import type { SubscriptionPaymentRetry } from '@flintpay/sdk';
 import { assertExclusiveRetryStart, assertRetrySettlement } from '../../support/account-retry.ts';
 import { account } from '../../scenarios/account.ts';
 import type { Driver } from '../../support/driver.ts';
@@ -39,7 +39,7 @@ test('both recognized conflicts fail without exactly one new retry matching the 
 
 function settled() {
   const retry: SubscriptionPaymentRetry = { ...identity, payment_intent_id:'pi_UNIT_EXAMPLE',idempotency_key: 'UNIT_EXAMPLE_KEY', status: 'succeeded', order_id: 'ord_UNIT_EXAMPLE', created_at: '2000-01-01T00:00:00Z', updated_at: '2000-01-01T00:00:00Z' };
-  const order = { order_id: retry.order_id, subscription_id: subscriptionId, customer_id: customerId, payment_status: 'paid', settlement_amounts: { outstanding_money: { amount: '0', currency: 'USD' } } };
+  const order = { order_id: retry.order_id, subscription_id: subscriptionId, customer_id: customerId, payment_status: 'paid', settlement_amounts: { outstanding_money: { amount: 0, currency: 'USD' } } };
   const attempts = [{ order_id:retry.order_id,order_payment_attempt_id:'attempt_UNIT_EXAMPLE', status: 'succeeded', payment_intents: [{ payment_intent_id: 'pi_UNIT_EXAMPLE', status: 'succeeded' }] }];
   return { retry, order, attempts };
 }
@@ -50,7 +50,7 @@ test('retry settlement requires the exact retry, subscription, customer, order a
   for (const change of [{ subscription_id: 'sub_UNIT_FOREIGN' }, { subscription_payment_retry_id: 'retry_UNIT_OTHER' }, { status: 'processing' }, { order_id: undefined }, {payment_intent_id:undefined},{payment_intent_id:'pi_UNIT_OTHER'}]) {
     assert.throws(() => assertRetrySettlement({ ...retry, ...change }, subscriptionId, retryId, customerId, order, attempts));
   }
-  for (const change of [{ order_id: 'ord_UNIT_OTHER' }, { subscription_id: 'sub_UNIT_FOREIGN' }, { customer_id: 'cus_UNIT_FOREIGN' }, { payment_status: 'unpaid' }, { settlement_amounts: { outstanding_money: { amount: '1', currency: 'USD' } } }]) {
+  for (const change of [{ order_id: 'ord_UNIT_OTHER' }, { subscription_id: 'sub_UNIT_FOREIGN' }, { customer_id: 'cus_UNIT_FOREIGN' }, { payment_status: 'unpaid' }, { settlement_amounts: { outstanding_money: { amount: 1, currency: 'USD' } } }]) {
     assert.throws(() => assertRetrySettlement(retry, subscriptionId, retryId, customerId, { ...order, ...change }, attempts));
   }
   assert.throws(() => assertRetrySettlement(retry, subscriptionId, retryId, customerId, order, [{ ...attempts[0], status: 'failed' }]));
@@ -73,7 +73,7 @@ function recoveryHarness(responseStatus = 200) {
       // A successful write response alone does not establish the authoritative readback.
       return { payment_method_id: readbacks === 1 ? decliningMethod : goodMethod };
     },
-    listPaymentRetriesItems: async function* (id: string) {
+    listPaymentRetries: async function* (id: string) {
       assert.equal(id, subscriptionId); retryLists++;
       assert.ok(readbacks >= 2);
       throw retryReady;

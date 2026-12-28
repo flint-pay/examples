@@ -1,15 +1,14 @@
-import {errors} from '@flintpay/node';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {SdkError} from '@flintpay/node';
-import type {Client,Order,CheckoutSession} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
+import type {Flint,Order,CheckoutSession} from '@flintpay/sdk';
 import {createApp} from '../../src/app.ts';
 import type {Config} from '../../src/config.ts';
 import {Store} from '../../src/store/db.ts';
 import {IdentityStore} from '../../src/identity/index.ts';
 
 const origin='http://localhost:4100';
-const money={amount:'0',currency:'USD'};
+const money={amount:0,currency:'USD'};
 const address={line1:'400 Congress Ave',city:'Austin',state:'TX',postal_code:'78701',country:'US'};
 const location=(id:string,name:string)=>({location_id:id,name,address});
 const method={delivery_method_id:'dm_pickup',delivery_method_revision_id:'dmr_pickup'};
@@ -22,8 +21,8 @@ const preview={mode:'pickup_locations',evaluation_status:'complete',evaluated_at
 const option=(locationId:string,name:string)=>({delivery_option_id:`opt_${locationId}`,delivery_method_id:'dm_pickup',name,type:'pickup',amount_money:money,pickup:{pickup_mode:'in_store',location:location(locationId,name)}});
 
 function fixture(){
-  const remote={previews:[] as {input:Record<string,unknown>;options:Record<string,unknown>|undefined}[],quotes:[] as {input:Record<string,unknown>;key?:string}[],selections:[] as {input:Record<string,any>;key?:string}[],selection:undefined as unknown,selectionError:undefined as SdkError|undefined,lostResponse:undefined as SdkError|undefined,byKey:new Map<string,unknown>()};
-  const order={order_id:'fixture-order',status:'open',payment_status:'unpaid',version:1,settlement_amounts:{outstanding_money:{amount:'2400',currency:'USD'}},payment_collection:{stripe:{}}} as unknown as Order;
+  const remote={previews:[] as {input:Record<string,unknown>;options:Record<string,unknown>|undefined}[],quotes:[] as {input:Record<string,unknown>;key?:string}[],selections:[] as {input:Record<string,any>;key?:string}[],selection:undefined as unknown,selectionError:undefined as FlintError|undefined,lostResponse:undefined as FlintError|undefined,byKey:new Map<string,unknown>()};
+  const order={order_id:'fixture-order',status:'open',payment_status:'unpaid',version:1,settlement_amounts:{outstanding_money:{amount:2400,currency:'USD'}},payment_collection:{stripe:{}}} as unknown as Order;
   const session={checkout_session_id:'fixture-session',status:'open',buyer_fields:{require_email:true as const}} as unknown as CheckoutSession;
   const client={
     orders:{get:async()=>({...order,governing_delivery_selection_id:(remote.selection as {delivery_selection_id?:string}|undefined)?.delivery_selection_id??null})},
@@ -45,7 +44,7 @@ function fixture(){
         remote.quotes.push({input,key:options.idempotencyKey});
         return {delivery_quote_id:`quote_${remote.quotes.length}`,status:'open',...(input.destination_address?{destination_address:input.destination_address}:{}),expires_at:new Date(Date.now()+60_000).toISOString(),input_requirements:[],choice_groups:[{delivery_choice_group_id:'grp_pickup',availability_status:'ready',method_types:['pickup'],input_requirements:[],options:[option('loc_near','Congress roastery')]}]};
       }},
-  } as unknown as Client;
+  } as unknown as Flint;
   const config:Config={apiKey:'local-pickup-fixture',apiBaseUrl:'https://api.staging.withflintpay.com',giftChallengeOrigin:'https://checkout.staging.withflintpay.com',appOrigin:origin,port:4100,identityDatabasePath:':memory:',appDatabasePath:':memory:',cookieName:'pickup_session',checkoutTtl:3600,storeName:'Example store'};
   const runtime=createApp({config,client,preflight:{sandboxId:'fixture-sandbox',cards:'enabled'},store:new Store(':memory:'),identity:new IdentityStore(':memory:')});
   const owner=runtime.identity.createSession();const now=Date.now();
@@ -60,7 +59,7 @@ function fixture(){
 test('pickup search uses the checkout-authorized preview and projects only selectable locations',async()=>{
   const app=fixture();try{
     const response=await app.search();assert.equal(response.status,200);
-    assert.deepEqual(app.remote.previews,[{input:{mode:'pickup_locations',checkout_session_id:'fixture-session',buyer_location:{type:'address',address:{postal_code:'78701',country:'US'}}},options:{checkoutToken:'local-checkout-fixture'}}]);
+    assert.deepEqual(app.remote.previews,[{input:{mode:'pickup_locations',checkout_session_id:'fixture-session',buyer_location:{type:'address',address:{postal_code:'78701',country:'US'}}},options:{token:'local-checkout-fixture'}}]);
     assert.equal(app.remote.quotes.length,0);
     const {state}=await response.json();
     assert.deepEqual(state.pickup_search,{postal_code:'78701'});
@@ -97,7 +96,7 @@ test('a location outside the stored preview is rejected before any quote or sele
 test('retrying an unknown selection outcome replays the selection without a second quote',async()=>{
   const app=fixture();try{
     assert.equal((await app.search()).status,200);
-    app.remote.selectionError=new errors.ConnectionError('fixture lost response',{outcome:'unknown',retryAllowed:true});
+    app.remote.selectionError=new FlintError('fixture lost response',{code:'connection_error',outcome:'unknown',retry:'same_request'});
     assert.equal((await app.choose('loc_near')).status,503);
     assert.equal((await app.search()).status,409);
     app.remote.selectionError=undefined;
@@ -111,7 +110,7 @@ test('retrying an unknown selection outcome replays the selection without a seco
 test('retrying after the selection exists remotely but the response was lost replays the journaled request',async()=>{
   const app=fixture();try{
     assert.equal((await app.search()).status,200);
-    app.remote.lostResponse=new errors.ConnectionError('fixture lost response',{outcome:'unknown',retryAllowed:true});
+    app.remote.lostResponse=new FlintError('fixture lost response',{code:'connection_error',outcome:'unknown',retry:'same_request'});
     assert.equal((await app.choose('loc_near')).status,503);
     assert.equal(app.remote.selection&&(app.remote.selection as {delivery_selection_id:string}).delivery_selection_id,'selection_1');
     // Reading the checkout now observes the real selection, which no longer matches the quote's basis.
@@ -127,7 +126,7 @@ test('retrying after the selection exists remotely but the response was lost rep
 test('an unknown selection replays its journaled quote after the quote expires locally',async()=>{
   const app=fixture();try{
     assert.equal((await app.search()).status,200);
-    app.remote.lostResponse=new errors.ConnectionError('fixture lost response',{outcome:'unknown',retryAllowed:true});
+    app.remote.lostResponse=new FlintError('fixture lost response',{code:'connection_error',outcome:'unknown',retry:'same_request'});
     assert.equal((await app.choose('loc_near')).status,503);
     const row=app.store.get<{details:string}>("SELECT details FROM checkouts WHERE checkout_ref='chk_fixture'")!;const details=JSON.parse(row.details);details.delivery_quote.expires_at=new Date(Date.now()-60_000).toISOString();
     app.store.run("UPDATE checkouts SET details=? WHERE checkout_ref='chk_fixture'",JSON.stringify(details));
@@ -143,7 +142,7 @@ test('an unknown selection replays its journaled quote after the quote expires l
 test('an unknown selection is not replayed for a different location or recipient',async()=>{
   const app=fixture();try{
     assert.equal((await app.search()).status,200);
-    app.remote.lostResponse=new errors.ConnectionError('fixture lost response',{outcome:'unknown',retryAllowed:true});
+    app.remote.lostResponse=new FlintError('fixture lost response',{code:'connection_error',outcome:'unknown',retry:'same_request'});
     assert.equal((await app.choose('loc_near')).status,503);
     const other=await app.post('/delivery/select',{pickup_location_id:'loc_near',recipient:{name:'Someone else'}});assert.equal(other.status,409);assert.equal((await other.json()).error.code,'ACTION_RECONCILIATION_REQUIRED');
     assert.equal(app.remote.selections.length,1);assert.equal(app.remote.quotes.length,1);

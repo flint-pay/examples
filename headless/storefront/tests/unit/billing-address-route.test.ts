@@ -1,8 +1,7 @@
-import {errors} from '@flintpay/node';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Client,SdkError} from '@flintpay/node';
-import type {Address,Order,CheckoutSession,Customer,CreateCustomerAddressRequestInput,UpdateCustomerAddressRequestInput,RequestOptions} from '@flintpay/node';
+import {Flint,FlintError} from '@flintpay/sdk';
+import type {Address,Order,CheckoutSession,Customer,CreateCustomerAddressRequest,UpdateCustomerAddressRequest,RequestOptions} from '@flintpay/sdk';
 import {createApp} from '../../src/app.ts';
 import type {Config} from '../../src/config.ts';
 import {Store} from '../../src/store/db.ts';
@@ -14,45 +13,45 @@ const origin='http://localhost:4100';
 const address={line1:'1 Example Street',city:'Austin',state:'TX',postal_code:'78701',country:'US' as const};
 const taxRequest={tax:{enabled:true,location:{address_source:'provided',address_type:'billing_address',address}}};
 type Saved={customer_address_id:string;address:Address;recipient_name:string;is_default_billing:boolean;is_default_shipping:boolean;version:number};
-type Written={op:'create'|'update';id:string;addressId?:string;body:CreateCustomerAddressRequestInput|UpdateCustomerAddressRequestInput;key:string|undefined;apiKey:string|undefined};
+type Written={op:'create'|'update';id:string;addressId?:string;body:CreateCustomerAddressRequest|UpdateCustomerAddressRequest;key:string|undefined;apiKey:string|undefined};
 function fixture(kind:'order'|'subscription'='order'){
-  const money={amount:'2400' as const,currency:'USD'};
+  const money={amount:2400 as const,currency:'USD'};
   const order={order_id:'fixture-order',status:'open',payment_status:'unpaid',version:1,settlement_amounts:{outstanding_money:money},tax:{enabled:true,status:'requires_location',available_location_inputs:['provided']},payment_collection:{stripe:{}}} as unknown as Order;
   const session={checkout_session_id:'fixture-session',order_id:order.order_id,status:'open',buyer_fields:{require_email:true as const},delivery_selection_required:false} as unknown as CheckoutSession;
   // A customer's billing and shipping addresses are read-only copies of its default saved addresses.
   const customer={customer_id:'fixture-customer',email:'buyer@example.test',version:1,billing_address:null,shipping_address:null} as unknown as Customer&{billing_address:Address|null;shipping_address:Address|null};
   const saved:Saved[]=[];
-  const remote={updates:[] as {body:unknown;key:string|undefined;authMode:unknown}[],error:undefined as SdkError|undefined,selection:undefined as unknown,order,session,customer,saved,
+  const remote={updates:[] as {body:unknown;key:string|undefined;authMode:unknown}[],error:undefined as FlintError|undefined,selection:undefined as unknown,order,session,customer,saved,
     customerReads:[] as {id:string;apiKey:string|undefined}[],customerUpdates:[] as Written[],
-    customerReadError:undefined as SdkError|undefined,customerError:undefined as SdkError|undefined,customerLoseResponse:false,beforeCustomerUpdate:undefined as (()=>void)|undefined};
+    customerReadError:undefined as FlintError|undefined,customerError:undefined as FlintError|undefined,customerLoseResponse:false,beforeCustomerUpdate:undefined as (()=>void)|undefined};
   const customerRequests=new Map<string,{body:string;result:Saved}>();
-  const write=(op:'create'|'update',id:string,addressId:string|undefined,body:CreateCustomerAddressRequestInput|UpdateCustomerAddressRequestInput,options:RequestOptions<'merchant'>,apply:()=>Saved)=>{
-    remote.customerUpdates.push({op,id,addressId,body:structuredClone(body),key:options.idempotencyKey,apiKey:options.apiKey as string|undefined});
+  const write=(op:'create'|'update',id:string,addressId:string|undefined,body:CreateCustomerAddressRequest|UpdateCustomerAddressRequest,options:RequestOptions,apply:()=>Saved)=>{
+    remote.customerUpdates.push({op,id,addressId,body:structuredClone(body),key:options.idempotencyKey,apiKey:options.token as string|undefined});
     if(remote.customerError)throw remote.customerError;
     remote.beforeCustomerUpdate?.();remote.beforeCustomerUpdate=undefined;
     const prior=customerRequests.get(options.idempotencyKey!);
     let result:Saved;
     if(prior){assert.equal(prior.body,JSON.stringify(body),'a customer key must retain its original request');result=prior.result;}
     else{result=apply();customerRequests.set(options.idempotencyKey!,{body:JSON.stringify(body),result});}
-    if(remote.customerLoseResponse)throw new errors.ConnectionError('fixture lost customer response',{outcome:'unknown',retryAllowed:true});
+    if(remote.customerLoseResponse)throw new FlintError('fixture lost customer response',{code:'connection_error',outcome:'unknown',retry:'same_request'});
     return structuredClone(result);
   };
   const client={
-    orders:{get:async()=>({...order,governing_delivery_selection_id:(remote.selection as {delivery_selection_id?:string}|undefined)?.delivery_selection_id??null}),update:async(_id:string,body:unknown,options:RequestOptions<'checkout'>)=>{
-      remote.updates.push({body:structuredClone(body),key:options.idempotencyKey,authMode:options.checkoutToken?'checkout':undefined});
+    orders:{get:async()=>({...order,governing_delivery_selection_id:(remote.selection as {delivery_selection_id?:string}|undefined)?.delivery_selection_id??null}),update:async(_id:string,body:unknown,options:RequestOptions)=>{
+      remote.updates.push({body:structuredClone(body),key:options.idempotencyKey,authMode:options.token?'checkout':undefined});
       if(remote.error)throw remote.error;
       order.tax!.status='calculated';
       return order;
     }},
-    customers:{get:async(id:string,_params:unknown,options:RequestOptions<'merchant'>)=>{
-      remote.customerReads.push({id,apiKey:options.apiKey as string|undefined});if(remote.customerReadError)throw remote.customerReadError;return structuredClone(customer);
+    customers:{get:async(id:string,_params:unknown,options:RequestOptions)=>{
+      remote.customerReads.push({id,apiKey:options.token as string|undefined});if(remote.customerReadError)throw remote.customerReadError;return structuredClone(customer);
     },listAddresses:async()=>({data:structuredClone(saved)}),
-    createAddress:async(id:string,body:CreateCustomerAddressRequestInput,options:RequestOptions<'merchant'>)=>write('create',id,undefined,body,options,()=>{
+    createAddress:async(id:string,body:CreateCustomerAddressRequest,options:RequestOptions)=>write('create',id,undefined,body,options,()=>{
       const row:Saved={customer_address_id:`addr_${saved.length+1}`,address:structuredClone(body.address) as Address,recipient_name:body.recipient_name,is_default_billing:!!body.is_default_billing,is_default_shipping:false,version:1};
       if(row.is_default_billing){for(const other of saved)other.is_default_billing=false;customer.billing_address=structuredClone(row.address);}
       saved.push(row);return row;
     }),
-    updateAddress:async(id:string,addressId:string,body:UpdateCustomerAddressRequestInput,options:RequestOptions<'merchant'>)=>write('update',id,addressId,body,options,()=>{
+    updateAddress:async(id:string,addressId:string,body:UpdateCustomerAddressRequest,options:RequestOptions)=>write('update',id,addressId,body,options,()=>{
       const row=saved.find(item=>item.customer_address_id===addressId)!;
       if(body.expected_version!==row.version)throw flintError(409,'VERSION_CONFLICT',{param:'expected_version'},{retry:'after_refresh'});
       if(body.address)row.address=structuredClone(body.address) as Address;
@@ -61,7 +60,7 @@ function fixture(kind:'order'|'subscription'='order'){
       return row;
     })},
     checkoutSessions:{get:async()=>session,},deliverySelections:{get:async()=>(remote.selection)},
-  } as unknown as Client;
+  } as unknown as Flint;
   const config:Config={apiKey:'local-billing-fixture',apiBaseUrl:'https://api.staging.withflintpay.com',giftChallengeOrigin:'https://checkout.staging.withflintpay.com',appOrigin:origin,port:4100,identityDatabasePath:':memory:',appDatabasePath:':memory:',cookieName:'billing_session',checkoutTtl:3600,storeName:'Example store'};
   const runtime=createApp({config,client,preflight:{sandboxId:'fixture-sandbox',cards:'enabled'},store:new Store(':memory:'),identity:new IdentityStore(':memory:')});
   let owner=runtime.identity.createSession();const now=Date.now();
@@ -123,7 +122,7 @@ for(const guard of ['unknown_payment','active_attempt'] as const)test(`billing t
 test('unknown billing tax mutation replays the exact request and key and saves prefill only after success',async()=>{
   const app=fixture();try{
     const previous={...address,line1:'Previous address'};app.checkouts.saveDetails(app.checkouts.record('chk_fixture'),{billing_address:previous});
-    app.remote.error=new errors.ConnectionError('fixture lost response',{outcome:'unknown',retryAllowed:true});
+    app.remote.error=new FlintError('fixture lost response',{code:'connection_error',outcome:'unknown',retry:'same_request'});
     assert.equal((await app.post(address)).status,503);assert.deepEqual(app.details().billing_address,previous);
     const pending=app.store.get<ActionRecord>("SELECT * FROM actions WHERE kind='tax_location'")!;assert.equal(pending.status,'unknown');
     const changed=await app.post({...address,line1:'Different address'});assert.equal(changed.status,409);assert.equal((await changed.json()).error.code,'ACTION_RECONCILIATION_REQUIRED');assert.equal(app.remote.updates.length,1);
@@ -194,7 +193,7 @@ test('a checkout can correct its own customer billing source but preserves a lat
 for(const failure of ['read','write'] as const)test(`customer ${failure} failure keeps order tax incomplete across reload and retries the original keys`,async()=>{
   const app=fixture('subscription');try{
     app.store.db.exec('PRAGMA reverse_unordered_selects=ON');
-    await app.signIn();const error=new errors.ConnectionError('fixture customer unavailable',{outcome:'unknown',retryAllowed:true});
+    await app.signIn();const error=new FlintError('fixture customer unavailable',{code:'connection_error',outcome:'unknown',retry:'same_request'});
     if(failure==='read')app.remote.customerReadError=error;else app.remote.customerError=error;
     assert.equal((await app.post(address)).status,503);assert.equal(app.remote.updates.length,0);assert.equal(app.details().billing_address,undefined);assert.equal(app.details().customer_billing_address,undefined);
     const pending=app.store.get<ActionRecord>("SELECT * FROM actions WHERE kind='tax_location'")!;assert.equal(pending.status,'unknown');
@@ -237,7 +236,7 @@ test('an unknown saved address write retains its original version after the addr
   const app=fixture('subscription');try{
     await app.signIn();assert.equal((await app.post(address)).status,200);
     const corrected={...address,line1:'2 Corrected Street'};
-    app.remote.customerError=new errors.ConnectionError('fixture not applied',{outcome:'unknown',retryAllowed:true});assert.equal((await app.post(corrected)).status,503);
+    app.remote.customerError=new FlintError('fixture not applied',{code:'connection_error',outcome:'unknown',retry:'same_request'});assert.equal((await app.post(corrected)).status,503);
     app.remote.customerError=undefined;app.remote.saved[0]!.version=2;
     const response=await app.post(corrected);assert.equal(response.status,409);assert.equal((await response.json()).error.code,'ORDER_CHANGED_REFRESH_REQUIRED');
     assert.deepEqual(app.remote.customerUpdates[2],app.remote.customerUpdates[1]);assert.deepEqual(app.remote.customerUpdates[1]?.body,{address:corrected,expected_version:1});assert.equal(app.remote.updates.length,1);
@@ -256,7 +255,7 @@ test('customer provenance survives a later tax rejection so this checkout can co
 
 test('a lost tax response replays its key after customer persistence without repeating the customer write',async()=>{
   const app=fixture('subscription');try{
-    await app.signIn();app.remote.error=new errors.ConnectionError('fixture lost tax response',{outcome:'unknown',retryAllowed:true});assert.equal((await app.post(address)).status,503);
+    await app.signIn();app.remote.error=new FlintError('fixture lost tax response',{code:'connection_error',outcome:'unknown',retry:'same_request'});assert.equal((await app.post(address)).status,503);
     assert.deepEqual(app.details().customer_billing_address,address);assert.equal(app.details().billing_address,undefined);assert.equal(app.remote.customerUpdates.length,1);
     app.remote.error=undefined;assert.equal((await app.post(address)).status,200);assert.equal(app.remote.customerUpdates.length,1);assert.deepEqual(app.remote.updates[1],app.remote.updates[0]);
   }finally{app.close();}
@@ -264,31 +263,31 @@ test('a lost tax response replays its key after customer persistence without rep
 
 test('the installed SDK serializes a versioned saved address update with its own idempotency key',async()=>{
   let request:Request|undefined;
-  const client=new Client({baseUrl:'https://sdk.example.invalid',maxAttempts:1,transport:async(input,init)=>{
+  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch:async(input,init)=>{
     request=new Request(input,init);return new Response(JSON.stringify({error:flintErrorBody(409,'VERSION_CONFLICT',{param:'expected_version'},{retry:'after_refresh'})}),{status:409,headers:{'Content-Type':'application/json'}});
   }});
-  await assert.rejects(()=>client.customers.updateAddress('fixture-customer','addr_1',{address,expected_version:7},{apiKey:'local-billing-fixture',idempotencyKey:'billing-fixture-key-customer'}),{code:'VERSION_CONFLICT'});
+  await assert.rejects(()=>client.customers.updateAddress('fixture-customer','addr_1',{address,expected_version:7},{token:'local-billing-fixture',idempotencyKey:'billing-fixture-key-customer'}),{code:'VERSION_CONFLICT'});
   assert.ok(request);assert.equal(request.method,'PATCH');assert.equal(new URL(request.url).pathname,'/v1/customers/fixture-customer/addresses/addr_1');
   assert.deepEqual(await request.json(),{address,expected_version:7});assert.equal(request.headers.get('Idempotency-Key'),'billing-fixture-key-customer');
 });
 
 test('the installed SDK serializes a saved default billing address with its own idempotency key',async()=>{
   let request:Request|undefined;
-  const client=new Client({baseUrl:'https://sdk.example.invalid',maxAttempts:1,transport:async(input,init)=>{
+  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch:async(input,init)=>{
     request=new Request(input,init);return new Response(JSON.stringify({error:flintErrorBody(409,'RESOURCE_IN_USE')}),{status:409,headers:{'Content-Type':'application/json'}});
   }});
-  await assert.rejects(()=>client.customers.createAddress('fixture-customer',{address,recipient_name:'Example buyer',is_default_billing:true},{apiKey:'local-billing-fixture',idempotencyKey:'billing-fixture-key-customer'}),{code:'RESOURCE_IN_USE'});
+  await assert.rejects(()=>client.customers.createAddress('fixture-customer',{address,recipient_name:'Example buyer',is_default_billing:true},{token:'local-billing-fixture',idempotencyKey:'billing-fixture-key-customer'}),{code:'RESOURCE_IN_USE'});
   assert.ok(request);assert.equal(request.method,'POST');assert.equal(new URL(request.url).pathname,'/v1/customers/fixture-customer/addresses');
   assert.deepEqual(await request.json(),{address,recipient_name:'Example buyer',is_default_billing:true});assert.equal(request.headers.get('Idempotency-Key'),'billing-fixture-key-customer');
 });
 
 test('the installed SDK serializes the existing sparse tax update and checkout idempotency headers',async()=>{
   let request:Request|undefined;
-  const client=new Client({baseUrl:'https://sdk.example.invalid',maxAttempts:1,transport:async(input,init)=>{
+  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch:async(input,init)=>{
     request=new Request(input,init);
     return new Response(JSON.stringify({error:flintErrorBody(400,'INVALID_REQUEST',{code:'INVALID_VALUE',param:'tax.location.address'})}),{status:400,headers:{'Content-Type':'application/json'}});
   }});
-  await assert.rejects(()=>client.orders.update('fixture-order',{tax:{enabled:true,location:{address_source:'provided',address_type:'billing_address',address}}},{checkoutToken:'local-fixture',idempotencyKey:'billing-fixture-key'}),{code:'INVALID_REQUEST'});
+  await assert.rejects(()=>client.orders.update('fixture-order',{tax:{enabled:true,location:{address_source:'provided',address_type:'billing_address',address}}},{token:'local-fixture',idempotencyKey:'billing-fixture-key'}),{code:'INVALID_REQUEST'});
   assert.ok(request);assert.equal(request.method,'PATCH');assert.equal(new URL(request.url).pathname,'/v1/orders/fixture-order');
   assert.deepEqual(await request.json(),taxRequest);assert.equal(request.headers.get('Idempotency-Key'),'billing-fixture-key');assert.equal(request.headers.get('Authorization'),'Bearer local-fixture');
 });

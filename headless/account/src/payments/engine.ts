@@ -1,22 +1,22 @@
-import {errors} from '@flintpay/node';
-import type {Client,PaymentSourceCredentialInput,MoneyValue,Order,OrderPaymentAttempt,PayOrderRequestInput,OrderGiftCardAllocationAcceptanceInput} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
+import type {Flint,PaymentSourceCredential,Money,Order,OrderPaymentAttempt,PayOrderRequest,OrderGiftCardAllocationAcceptance} from '@flintpay/sdk';
 import type {Auth} from '../flint/auth.ts';
-import {LocalError,unknownOutcome,appError,checkoutSessionUnusable} from '../flint/errors.ts';
+import {errorDetails,LocalError,unknownOutcome,appError,checkoutSessionUnusable} from '../flint/errors.ts';
 import {Store} from '../store/db.ts';
 import type {CheckoutRecord,ActionRecord,GiftChallengeRecord} from '../store/db.ts';
 import {createHash} from 'node:crypto';
 import {challengeFromError,confirmWithSession,newChallengeId,sessionTag,applyWithProof} from '../flint/gift-challenge.ts';
 import type {GiftChallengeView} from '../views/types.ts';
 import {logGiftChallenge} from '../security/log.ts';
-import {moneyEqual} from '../security/money.ts';
+import {moneyEqual,restoreAmount} from '../security/money.ts';
 import {nextStep,attemptOpen} from './next-step.ts';
 import {safePaymentOrder,safeAttempt,safeMethod,clientAction} from '../flint/projection.ts';
 export type Credential={kind:'confirmation_token'|'payment_method_token'|'saved_payment_method';value:string};
-export type PayInput={credential?:Credential;approved_outstanding_money:MoneyValue;approved_collection_kind:'processor'|'settlement';approved_order_revision?:number;approved_gift_card_money?:MoneyValue};
+export type PayInput={credential?:Credential;approved_outstanding_money:Money;approved_collection_kind:'processor'|'settlement';approved_order_revision?:number;approved_gift_card_money?:Money};
 export type PaymentResult={order:Order;attempt?:OrderPaymentAttempt;unknown:boolean;totalChanged?:boolean;expired?:boolean;recovery?:boolean};
 export const GIFT_SETTLE_MS=600000;
 export function collectionKind(order:Order):'processor'|'settlement'|'unavailable'{
-  if(order.gift_cards?.length&&order.gift_card_estimate?.can_pay&&BigInt(order.gift_card_estimate.processor_money.amount)===0n)return 'settlement';
+  if(order.gift_cards?.length&&order.gift_card_estimate?.can_pay&&order.gift_card_estimate.processor_money.amount===0)return 'settlement';
   return order.payment_collection?.stripe?'processor':'unavailable';
 }
 export function approvalMatches(order:Order,input:PayInput):boolean{
@@ -24,7 +24,7 @@ export function approvalMatches(order:Order,input:PayInput):boolean{
   if(order.gift_cards?.length&&(!order.gift_card_estimate?.can_pay||input.approved_order_revision!==order.version||!input.approved_gift_card_money||!moneyEqual(input.approved_gift_card_money,order.gift_card_estimate.gift_card_money)))return false;
   return true;
 }
-export function acceptedAllocation(order:Order):OrderGiftCardAllocationAcceptanceInput|undefined{
+export function acceptedAllocation(order:Order):OrderGiftCardAllocationAcceptance|undefined{
   const estimate=order.gift_card_estimate;
   if(!order.gift_cards?.length)return undefined;
   if(!estimate?.can_pay||estimate.gift_card_money.currency!=='USD'||estimate.processor_money.currency!=='USD'||estimate.gift_cards.some(card=>card.amount_money.currency!=='USD'))throw new LocalError('GIFT_CARD_ALLOCATION_CHANGED',409);
@@ -34,13 +34,13 @@ export function acceptedAllocation(order:Order):OrderGiftCardAllocationAcceptanc
 // a read of the holding attempt can complete this journal entry.
 function stripeFallbackRequired(job:ActionRecord):boolean{
   if(!job.body)return false;
-  const body=JSON.parse(job.body) as {stripe_fallback?:PayOrderRequestInput;client_action_type?:string};
+  const body=JSON.parse(job.body) as {stripe_fallback?:PayOrderRequest;client_action_type?:string};
   return !!body.stripe_fallback||body.client_action_type==='stripe';
 }
 
 export class PaymentEngine {
-  client:Client;auth:Auth;store:Store;delay:(ms:number)=>Promise<void>;
-  constructor(client:Client,auth:Auth,store:Store,delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms))){this.client=client;this.auth=auth;this.store=store;this.delay=delay;}
+  client:Flint;auth:Auth;store:Store;delay:(ms:number)=>Promise<void>;
+  constructor(client:Flint,auth:Auth,store:Store,delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms))){this.client=client;this.auth=auth;this.store=store;this.delay=delay;}
   record(ref:string):CheckoutRecord{const record=this.store.get<CheckoutRecord>('SELECT * FROM payment_checkouts WHERE checkout_ref=?',ref);if(!record)throw new LocalError('NOT_FOUND',404);return record;}
   resource(record:CheckoutRecord){return `payment:${record.sandbox_id}:${record.user_id}:${record.order_id}`;}
   async read(record:CheckoutRecord){return this.client.orders.get(record.order_id,undefined,this.auth.checkout(record));}
@@ -59,7 +59,7 @@ export class PaymentEngine {
     const order=await this.read(record);this.reconcileGift(record,order);if(attemptOpen(await this.attempt(record,order)))throw new LocalError('PAYMENT_ATTEMPT_IN_PROGRESS',409);
     const session=await this.client.checkoutSessions.get(record.checkout_session_id,undefined,this.auth.checkout(record));
     if(session.status!=='open'||session.is_in_recovery)throw new LocalError('CHECKOUT_SESSION_NOT_OPEN',409);
-    if(order.gift_card_tender_enabled!==true||order.settlement_amounts.paid_money&&BigInt(order.settlement_amounts.paid_money.amount)!==0n)throw new LocalError('GIFT_CARDS_NOT_EDITABLE',409);
+    if(order.gift_card_tender_enabled!==true||order.settlement_amounts.paid_money&&order.settlement_amounts.paid_money.amount!==0)throw new LocalError('GIFT_CARDS_NOT_EDITABLE',409);
     return order;
   }
   async giftOutcome(record:CheckoutRecord,action:ActionRecord,error:unknown,expectedOrigin:string,retry=false):Promise<GiftChallengeView>{
@@ -191,10 +191,10 @@ export class PaymentEngine {
     if(!job.body)throw new LocalError('UNKNOWN_PAYMENT_OUTCOME',409);
     for(let retry=0;retry<4;retry++){
       assertOwnership();
-      const saved=JSON.parse(job.body!) as {stripe_fallback?:PayOrderRequestInput};
+      const saved=JSON.parse(job.body!,restoreAmount) as {stripe_fallback?:PayOrderRequest};
       if(saved.stripe_fallback){
         const order=await this.read(record),attempt=await this.attempt(record,order);
-        const body:PayOrderRequestInput=attemptOpen(attempt)
+        const body:PayOrderRequest=attemptOpen(attempt)
           ?{action:'resume',order_payment_attempt_id:attempt!.order_payment_attempt_id,client_action_type:'stripe'}
           :{...saved.stripe_fallback,client_action_type:'stripe'};
         assertOwnership();
@@ -205,12 +205,17 @@ export class PaymentEngine {
       try{
         const response=job.kind==='cancel'
           ?await this.client.orders.cancelPaymentAttempt(record.order_id,job.attempt_id??record.last_attempt_id!,{cancellation_reason:'abandoned'},this.auth.checkout(record,job.idempotency_key))
-          :await this.client.orders.pay(record.order_id,JSON.parse(job.body!) as PayOrderRequestInput,this.auth.checkout(record,job.idempotency_key));
-        assertOwnership();this.complete(job,response.order_payment_attempt);this.remember(record,response.order_payment_attempt);
+          :await this.client.orders.pay(record.order_id,JSON.parse(job.body!,restoreAmount) as PayOrderRequest,this.auth.checkout(record,job.idempotency_key));
+        assertOwnership();
+        if(response?.order?.order_id!==record.order_id){
+          this.store.run("UPDATE actions SET status='unknown' WHERE action_id=?",job.action_id);
+          break;
+        }
+        this.complete(job,response.order_payment_attempt);this.remember(record,response.order_payment_attempt);
         try{return await this.reconcile(this.record(record.checkout_ref));}catch{return {order:response.order,attempt:response.order_payment_attempt,unknown:false};}
       }catch(error){
-        if(job.kind!=='cancel'&&error instanceof errors.ApiError&&error.code==='ACTION_NOT_ALLOWED'&&error.details.some(detail=>detail&&typeof detail==='object'&&'reason'in detail&&detail.reason==='provider_action_unsupported')){
-          const original=JSON.parse(job.body!) as PayOrderRequestInput;
+        if(job.kind!=='cancel'&&error instanceof FlintError&&error.outcome==='not_applied'&&error.code==='ACTION_NOT_ALLOWED'&&errorDetails(error).some(detail=>detail?.reason==='provider_action_unsupported')){
+          const original=JSON.parse(job.body!,restoreAmount) as PayOrderRequest;
           if(original.client_action_type==='stripe'){
             // Stripe was the final fallback. A definite refusal must not be retried by every status read.
             this.store.run("UPDATE actions SET status='rejected',body=NULL WHERE action_id=?",job.action_id);
@@ -234,6 +239,7 @@ export class PaymentEngine {
           throw error;
         }
         this.store.run("UPDATE actions SET status='unknown',retry_after=? WHERE action_id=?",Date.now()+5000,job.action_id);
+        if(error instanceof FlintError&&error.retry!=='same_request')break;
         if(retry<3)await this.delay([500,1000,2000][retry]!);
       }
     }
@@ -248,14 +254,14 @@ export class PaymentEngine {
       this.reconcileGift(record,order);
       if(order.payment_status==='paid'||attemptOpen(attempt))return {order,attempt,unknown:false};
       if(this.unresolvedGift(record))throw new LocalError('GIFT_CARD_CHANGE_UNCONFIRMED',409);
-      if(!input.approved_outstanding_money||!/^\d+$/.test(input.approved_outstanding_money.amount)||!approvalMatches(order,input))return {order,attempt,unknown:false,totalChanged:true};
+      if(!input.approved_outstanding_money||!Number.isSafeInteger(input.approved_outstanding_money.amount)||!approvalMatches(order,input))return {order,attempt,unknown:false,totalChanged:true};
       if(collectionKind(order)==='unavailable')throw new LocalError('PAYMENTS_UNAVAILABLE',503);
       const session=await this.client.checkoutSessions.get(record.checkout_session_id,undefined,this.auth.checkout(record));
       if(session.status!=='open')return {order,attempt,unknown:false,expired:true};
       if(session.is_in_recovery)return {order,attempt,unknown:false,recovery:true};
       const allocation=acceptedAllocation(order),processorAmount=allocation?.processor_money.amount??order.settlement_amounts.outstanding_money.amount;
-      let source:PaymentSourceCredentialInput|undefined;
-      if(BigInt(processorAmount)>0n){
+      let source:PaymentSourceCredential|undefined;
+      if(processorAmount>0){
         const credential=input.credential;if(!credential)throw new LocalError('PAYMENT_SOURCE_REQUIRED');
         if(credential.kind==='saved_payment_method'){
           const methods=await this.client.paymentMethods.list(undefined,this.auth.checkout(record));
@@ -265,7 +271,7 @@ export class PaymentEngine {
         else if(credential.kind==='payment_method_token'&&/^pm_[A-Za-z0-9_]+$/.test(credential.value))source={credential_type:'stripe_payment_method',stripe:{payment_method:credential.value}};
         else throw new LocalError('PAYMENT_SOURCE_REQUIRED');
       }
-      const body:PayOrderRequestInput={action:'pay',client_action_type:'url',...(source?{payment_source:source}:{}),expected_outstanding_money:input.approved_outstanding_money,...(allocation?{accepted_gift_card_allocation:allocation}:{})};
+      const body:PayOrderRequest={action:'pay',client_action_type:'url',...(source?{payment_source:source}:{}),expected_outstanding_money:input.approved_outstanding_money,...(allocation?{accepted_gift_card_allocation:allocation}:{})};
       try{return await this.execute(record,this.job(record,'pay',body,nonce),assertOwnership);}
       catch(error){
         if(!(error&&typeof error==='object'&&'code'in error&&error.code==='PAYMENT_LEG_SELECTION_REQUIRED')||!source)throw error;
@@ -273,7 +279,7 @@ export class PaymentEngine {
         if(!approvalMatches(fresh,input))return {order:fresh,unknown:false,totalChanged:true};
         const legs=fresh.payment_collection?.stripe?.elements?.selectable_payment_intents;
         if(legs?.length!==1)throw new LocalError('PAYMENT_LEG_SELECTION_REQUIRED',409);
-        const retry:PayOrderRequestInput={action:'confirm_payment_intents',client_action_type:'url',payment_intents:[{payment_intent_id:legs[0]!.payment_intent_id,payment_source:source}],expected_outstanding_money:input.approved_outstanding_money,...(allocation?{accepted_gift_card_allocation:acceptedAllocation(fresh)}:{})};
+        const retry:PayOrderRequest={action:'confirm_payment_intents',client_action_type:'url',payment_intents:[{payment_intent_id:legs[0]!.payment_intent_id,payment_source:source}],expected_outstanding_money:input.approved_outstanding_money,...(allocation?{accepted_gift_card_allocation:acceptedAllocation(fresh)}:{})};
         return this.execute(record,this.job(record,'pay',retry,nonce?`${nonce}:selected`:undefined),assertOwnership);
       }
     });
@@ -332,7 +338,7 @@ export class PaymentEngine {
     const unresolved=this.unresolved(record);
     const next=result.unknown?(unresolved&&unresolved.retry_after<=Date.now()?'resume':'wait'):result.order.payment_status==='paid'?'done':nextStep(result.attempt,options);
     const collection=collectionKind(result.order),paid=result.order.settlement_amounts.paid_money;
-    const canCheck=sessionOpen&&!result.expired&&!result.recovery&&!result.unknown&&!unresolved&&!attemptOpen(result.attempt)&&result.order.gift_card_tender_enabled===true&&(!paid||BigInt(paid.amount)===0n),pendingGift=this.unresolvedGift(record);
+    const canCheck=sessionOpen&&!result.expired&&!result.recovery&&!result.unknown&&!unresolved&&!attemptOpen(result.attempt)&&result.order.gift_card_tender_enabled===true&&(!paid||paid.amount===0),pendingGift=this.unresolvedGift(record);
     const savedGift=pendingGift?.body?JSON.parse(pendingGift.body) as {gift_card_id?:string}:undefined;
     const giftUnconfirmed=pendingGift?(pendingGift.kind==='gift_remove'?{kind:'remove' as const,gift_card_id:savedGift!.gift_card_id!,last_characters:result.order.gift_cards?.find(card=>card.gift_card_id===savedGift?.gift_card_id)?.last4??null,can_check:canCheck}:{kind:'apply' as const,can_check:canCheck}):null;
     const giftEditable=canCheck&&!pendingGift;

@@ -1,10 +1,10 @@
-import { Client } from '@flintpay/node';
+import { Flint } from '@flintpay/sdk';
 import type { Config, Sandbox } from './config.ts';
 import { API_ORIGIN, pinApiOrigin } from './config.ts';
 import type { Fixtures } from './fixtures.ts';
 import { invariant, requestId } from './safe.ts';
 
-export type PublicClient = InstanceType<typeof Client>;
+export type PublicClient = Flint;
 let gate = Promise.resolve();
 let nextRequestAt = 0;
 export function pinnedFetch(baseFetch: typeof fetch = fetch, ids?: Set<string>): typeof fetch {
@@ -29,7 +29,7 @@ export function pinnedFetch(baseFetch: typeof fetch = fetch, ids?: Set<string>):
 }
 export function client(config: Config, sandbox: Sandbox, ids?: Set<string>, role: 'operator' | 'app' = 'operator'): PublicClient {
   pinApiOrigin(config.apiOrigin);
-  return new Client({ apiKey: (role === 'app' ? config.pins : config.operatorPins)[sandbox].key, baseUrl: API_ORIGIN, transport: pinnedFetch(fetch, ids), maxAttempts: 1, timeoutMs: 30_000 });
+  return new Flint({ apiKey: (role === 'app' ? config.pins : config.operatorPins)[sandbox].key, baseUrl: API_ORIGIN, fetch: pinnedFetch(fetch, ids), maxRetries: 0, timeoutMs: 30_000 });
 }
 export class VerifiedClients {
   readonly clients: Record<Sandbox, PublicClient>;

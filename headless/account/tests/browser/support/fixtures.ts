@@ -15,7 +15,7 @@ import type {
   CustomerDeletionRequest,
   EmailChangeRequest,
   Fulfillment,
-  MoneyValue,
+  Money,
   Order,
   Package,
   PageId,
@@ -25,7 +25,7 @@ import type {
   RenderContext,
   ReturnEligibilityCheck,
   ReturnReason,
-  ReturnResource,
+  Return,
   Subscription,
 } from '../../../src/views/index.ts';
 
@@ -44,8 +44,8 @@ export const ids = {
   fulfillment: 'ful_example_001',
 };
 
-export function usd(cents: number | string): MoneyValue {
-  return { amount: String(cents), currency: 'USD' };
+export function usd(cents: number | string): Money {
+  return { amount: Number(cents), currency: 'USD' };
 }
 
 const asOf = '2026-10-07T15:04:00Z';
@@ -107,7 +107,7 @@ export function order(overrides: Partial<Order> = {}): Order {
       total_money: usd(4797),
     },
     settlement_amounts: {
-      balance_money: { amount: '0', currency: 'USD' },
+      balance_money: { amount: 0, currency: 'USD' },
       credit_money: usd(0),
       net_collected_money: usd(4797),
       outstanding_money: usd(0),
@@ -206,7 +206,7 @@ export function invoice(overrides: Partial<BuyerInvoice> = {}): BuyerInvoice {
   return invoice;
 }
 
-export function returnResource(overrides: Partial<ReturnResource> = {}): ReturnResource {
+export function returnResource(overrides: Partial<Return> = {}): Return {
   const zero = usd(0);
   return {
     return_id: ids.returnId,
@@ -230,7 +230,7 @@ export function returnResource(overrides: Partial<ReturnResource> = {}): ReturnR
     },
     line_items: [{ return_line_item_id: 'rli_1', order_line_item_id: ids.line, name: 'House blend coffee, 12 oz', requested_quantity: 1, return_reason_name: 'Changed my mind', status: 'requested' }],
     ...overrides,
-  } as unknown as ReturnResource;
+  } as unknown as Return;
 }
 
 export function eligibility(): ReturnEligibilityCheck {
@@ -283,7 +283,7 @@ export const giftCard: BuyerGiftCard = {
 };
 
 export const giftTransactions: BuyerGiftCardTransaction[] = [
-  { gift_card_id: ids.giftCard, gift_card_transaction_id: 'gct_2', sequence: 2, transaction_type: 'redeem', amount_money: { amount: '-500', currency: 'USD' }, balance_before_money: usd(3000), balance_after_money: usd(2500), posted_at: '2026-10-05T12:00:00Z' },
+  { gift_card_id: ids.giftCard, gift_card_transaction_id: 'gct_2', sequence: 2, transaction_type: 'redeem', amount_money: { amount: -500, currency: 'USD' }, balance_before_money: usd(3000), balance_after_money: usd(2500), posted_at: '2026-10-05T12:00:00Z' },
   { gift_card_id: ids.giftCard, gift_card_transaction_id: 'gct_1', sequence: 1, transaction_type: 'load', amount_money: usd(3000), balance_before_money: usd(0), balance_after_money: usd(3000), posted_at: '2026-10-01T12:00:00Z' },
 ];
 

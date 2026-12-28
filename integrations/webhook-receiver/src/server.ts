@@ -17,7 +17,7 @@ async function main() {
 
   const inbox = new Inbox(config.databasePath);
   const worker = new Worker(inbox, { client, auth });
-  const app = createApp({ client, inbox, secrets: config.webhookSecrets, onRecorded: () => worker.kick() });
+  const app = createApp({ client: client.with(auth.merchant()), inbox, secrets: config.webhookSecrets, onRecorded: () => worker.kick() });
   const server = serve({ fetch: app.fetch, port: config.port });
   worker.start();
   const stopCatchUp = scheduleCatchUp(

@@ -2,8 +2,8 @@ import {mkdirSync,writeFileSync,readFileSync,chmodSync,openSync,closeSync,fsyncS
 import {dirname,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {SdkError,makeUpdateSettingsRequest} from '@flintpay/node';
-import type {Client,CustomerAccountSettingsRequestInput,Settings,UpdateSettingsRequestInput} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
+import type {Flint,CustomerAccountSettingsRequestInput,Settings} from '@flintpay/sdk';
 import type {Config} from '../src/config.ts';
 import {readConfig} from '../src/config.ts';
 import {createClient} from '../src/flint/client.ts';
@@ -13,7 +13,6 @@ import {preflight} from '../src/flint/preflight.ts';
 
 // Null records an omitted customer_account subtree, not invented defaults.
 type AccountState=CustomerAccountSettingsRequestInput|null;
-type SettingsWrite={expected_version:number;customer_account:AccountState};
 type Snapshot={version:1;sandbox_id:string;merchant_id:string;previous:AccountState;planned:CustomerAccountSettingsRequestInput;apply_key:string;restore_key:string;expected_version:number;state:'prepared'|'applied'|'restoring'|'restored';applied?:Settings['customer_account']|null;applied_version?:number;restore_expected_version?:number};
 export function setupPlan(config:Config,demo=false):CustomerAccountSettingsRequestInput{
   return {mode:'merchant_hosted',merchant_account_url:config.appOrigin,route_templates:{order:'/orders/{resource_id}',subscription:'/subscriptions/{resource_id}',return:'/returns/{resource_id}',invoice:'/invoices/{resource_id}',email_preferences:'/email-preferences'},...(demo?{buyer_capabilities:{cancellation_timing:'buyer_chooses' as const,pause:{enabled:true,max_cycles:3},cancellation_reasons:['too_expensive','unused','switched_service','other'] as const,retention_offer:{kind:'pause_instead' as const,pause_cycles:1}}}:{})};
@@ -46,31 +45,18 @@ function readSnapshot(path:string,sandboxId:string,merchantId:string):Snapshot{
   if(snapshot.version!==1||snapshot.sandbox_id!==sandboxId||snapshot.merchant_id!==merchantId||!Object.hasOwn(snapshot,'previous')||!snapshot.planned||!snapshot.apply_key||!snapshot.restore_key||!validVersion(snapshot.expected_version)||!['prepared','applied','restoring','restored'].includes(snapshot.state)||snapshot.restore_expected_version!==undefined&&!validVersion(snapshot.restore_expected_version))throw new Error('Snapshot target mismatch');
   return snapshot;
 }
-function sdkWrite(body:SettingsWrite):UpdateSettingsRequestInput{
-  // The public API accepts null to clear this subtree, and the pinned SDK
-  // preserves explicit null. Validate locally before any settings write.
-  return makeUpdateSettingsRequest(body as UpdateSettingsRequestInput).toJSON();
-}
-function assertRestorable(snapshot:Snapshot){
-  try{sdkWrite({expected_version:snapshot.expected_version,customer_account:snapshot.previous});}
-  catch(error){
-    if(snapshot.previous===null)throw new Error('Restoring absent customer_account requires a published SDK that accepts customer_account:null; no settings write was sent');
-    throw error;
-  }
-}
 function verifyApplied(settings:Settings,snapshot:Snapshot){
   if(!same(account(settings),snapshot.applied)||settings.customer_account?.mode!=='merchant_hosted'||settings.customer_account.merchant_account_url!==snapshot.planned.merchant_account_url)throw new Error('Customer account settings changed since setup; reconciliation is required');
 }
-async function applySnapshot(client:Client,auth:Auth,path:string,snapshot:Snapshot,settings:Settings):Promise<Settings>{
-  assertRestorable(snapshot);
+async function applySnapshot(client:Flint,auth:Auth,path:string,snapshot:Snapshot,settings:Settings):Promise<Settings>{
   if(snapshot.state==='applied'){verifyApplied(settings,snapshot);return settings;}
   if(snapshot.state!=='prepared')throw new Error('Snapshot cannot be applied after restoration starts');
   if(!same(account(settings),snapshot.previous)&&!containsPlan(account(settings),snapshot.planned))throw new Error('Customer account settings changed since setup; reconciliation is required');
-  const changed=await client.settings.update(sdkWrite({expected_version:snapshot.expected_version,customer_account:snapshot.planned}),auth.merchant(snapshot.apply_key));
+  const changed=await client.settings.update({expected_version:snapshot.expected_version,customer_account:snapshot.planned},auth.merchant(snapshot.apply_key));
   snapshot.applied=account(changed);snapshot.applied_version=changed.version;snapshot.state='applied';writeSnapshot(path,snapshot);
   const verified=await client.settings.get(undefined,auth.merchant());verifyApplied(verified,snapshot);return verified;
 }
-export async function runSetup(client:Client,config:Config,args:string[]):Promise<{mode:string;setupNeeded:boolean;cards:string;snapshot?:string;changes?:CustomerAccountSettingsRequestInput;previous_mode?:string}>{
+export async function runSetup(client:Flint,config:Config,args:string[]):Promise<{mode:string;setupNeeded:boolean;cards:string;snapshot?:string;changes?:CustomerAccountSettingsRequestInput;previous_mode?:string}>{
   const flags=new Set(args),allowed=new Set(['--apply','--check','--buyer-capabilities=demo']);
   const resume=args.find(arg=>arg.startsWith('--resume=')),restore=args.find(arg=>arg.startsWith('--restore=')),snapshotArg=args.find(arg=>arg.startsWith('--snapshot='));
   for(const arg of args)if(!allowed.has(arg)&&arg!==resume&&arg!==restore&&arg!==snapshotArg)throw new Error('Unknown setup option');
@@ -93,7 +79,6 @@ export async function runSetup(client:Client,config:Config,args:string[]):Promis
         snapshot.state='restored';writeSnapshot(path,snapshot);return {mode:'restore',setupNeeded:ready.setupNeeded,cards:ready.cards,snapshot:path};
       }
       if(!same(account(settings),snapshot.applied??snapshot.planned)&&!(snapshot.state==='restoring'&&same(account(settings),snapshot.previous)))throw new Error('Customer account settings changed since setup; restore requires reconciliation');
-      assertRestorable(snapshot);
       if(snapshot.state!=='restoring'){
         if(!validVersion(settings.version))throw new Error('Settings version is required before restoration');
         // Persist the exact request version before sending. Never recompute it
@@ -101,7 +86,7 @@ export async function runSetup(client:Client,config:Config,args:string[]):Promis
         snapshot.restore_expected_version=settings.version;snapshot.state='restoring';writeSnapshot(path,snapshot);
       }
       if(!snapshot.restore_expected_version)throw new Error('Restoration request version is missing');
-      await client.settings.update(sdkWrite({expected_version:snapshot.restore_expected_version,customer_account:snapshot.previous}),auth.merchant(snapshot.restore_key));
+      await client.settings.update({expected_version:snapshot.restore_expected_version,customer_account:snapshot.previous},auth.merchant(snapshot.restore_key));
       const verified=await client.settings.get(undefined,auth.merchant());
       if(!same(account(verified),snapshot.previous))throw new Error('Restoration verification failed; retain the snapshot for reconciliation');
       snapshot.state='restored';writeSnapshot(path,snapshot);return {mode:'restore',setupNeeded:verified.customer_account?.mode!=='merchant_hosted'||verified.customer_account.merchant_account_url!==config.appOrigin,cards:ready.cards,snapshot:path};
@@ -126,6 +111,5 @@ export async function runSetup(client:Client,config:Config,args:string[]):Promis
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   const config=readConfig(),client=createClient(config.apiBaseUrl);
   try{console.info(JSON.stringify(await runSetup(client,config,process.argv.slice(2))));}
-  catch(error){console.error(error instanceof SdkError?JSON.stringify({code:error.code,kind:error.name,request_id:error.requestId}):error instanceof Error?error.message:'Setup failed');process.exitCode=1;}
-  finally{await client.close();}
+  catch(error){console.error(error instanceof FlintError?JSON.stringify({code:error.code,kind:error.name,request_id:error.requestId}):error instanceof Error?error.message:'Setup failed');process.exitCode=1;}
 }

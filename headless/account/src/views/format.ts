@@ -1,5 +1,5 @@
 import { formatMoney, isZero, sameMoney } from '../../public/js/money.js';
-import type { MoneyValue } from './types.ts';
+import type { Money } from './types.ts';
 
 export { formatMoney, isZero, sameMoney };
 
@@ -62,8 +62,8 @@ export function countOf(value: string | number | null | undefined): number {
   return Number.isSafeInteger(parsed) ? parsed : 0;
 }
 
-export function moneyOrZero(money: MoneyValue | null | undefined, currency = 'USD'): MoneyValue {
-  return money ?? { amount: '0', currency };
+export function moneyOrZero(money: Money | null | undefined, currency = 'USD'): Money {
+  return money ?? { amount: 0, currency };
 }
 
 /** Joins address parts that exist into a single line. */

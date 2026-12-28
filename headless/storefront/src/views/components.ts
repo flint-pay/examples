@@ -83,7 +83,7 @@ export function csrfField(ctx: PageContext): Html {
   return html`<input type="hidden" name="_csrf" value="${ctx.csrf}">`;
 }
 
-export function money(value: { amount: string; currency: string } | null | undefined, text: string, testid?: string): Html {
+export function money(value: { amount: number; currency: string } | null | undefined, text: string, testid?: string): Html {
   const id = testid ? html`data-testid="${testid}"` : raw('');
   if (!value) return html`<span class="money" ${id}>${text}</span>`;
   return html`<span class="money" data-amount-minor="${value.amount}" data-currency="${value.currency}" ${id}>${text}</span>`;

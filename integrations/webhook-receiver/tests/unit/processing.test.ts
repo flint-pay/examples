@@ -1,8 +1,7 @@
-import {errors} from '@flintpay/node';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SdkError } from '@flintpay/node';
-import type { Client, Order } from '@flintpay/node';
+import { FlintError } from '@flintpay/sdk';
+import type { Flint, Order } from '@flintpay/sdk';
 import { Inbox, MAX_ATTEMPTS, retryDelay } from '../../src/inbox.ts';
 import { processNext, routing } from '../../src/events.ts';
 import { createAuth } from '../../src/flint.ts';
@@ -12,7 +11,7 @@ const auth = createAuth('flint_test_unit');
 
 function ordersClient(read: (orderId: string) => Promise<Partial<Order>>) {
   const reads: string[] = [];
-  const client = { orders: { get: async (orderId: string) => (reads.push(orderId), read(orderId)) } } as unknown as Client;
+  const client = { orders: { get: async (orderId: string) => (reads.push(orderId), read(orderId)) } } as unknown as Flint;
   return { client, reads };
 }
 
@@ -21,8 +20,8 @@ function recordOrderPaid(inbox: Inbox, id: string, orderId: string, now = Date.n
   inbox.record({ webhookEventId: id, eventType: 'order.paid', source: 'delivery', test: false, payload: JSON.stringify(event), process: true }, now);
 }
 
-const notFound = () => new errors.NotFoundError('Order not found',{outcome:'response',retryAllowed:false,...({ status: 404, headers: {}, attempts: 1, durationMs: 1 }),code:'ORDER_NOT_FOUND'});
-const unavailable = () => new errors.ServerError('Unavailable',{outcome:'response',retryAllowed:true,...({ status: 503, headers: {}, attempts: 3, durationMs: 1 }),code:'UNAVAILABLE'});
+const notFound = () => new FlintError('Order not found',{status:404,code:'ORDER_NOT_FOUND',outcome:'not_applied',retry:'none'});
+const unavailable = () => new FlintError('Unavailable',{status:503,code:'UNAVAILABLE',outcome:'unknown',retry:'same_request'});
 
 test('order.paid reads the order again and records one fulfillment per order, whatever the number of events', async () => {
   const inbox = new Inbox(':memory:');

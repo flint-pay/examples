@@ -1,5 +1,5 @@
-import type {Client,LoyaltyProgram,LoyaltyReward,BuyerLoyaltyTransaction} from '@flintpay/node';
-import {SdkError} from '@flintpay/node';
+import type {Flint,LoyaltyProgram,LoyaltyReward,BuyerLoyaltyTransaction} from '@flintpay/sdk';
+import {FlintError} from '@flintpay/sdk';
 import type {Auth} from './auth.ts';
 import type {CustomerTokens} from './customer-session.ts';
 import {condition} from './errors.ts';
@@ -39,7 +39,7 @@ export function summarize(program:Pick<LoyaltyProgram,'name'|'points_name'|'earn
   const spend=rules.filter(rule=>rule.type==='spend'&&!rule.schedule&&!rule.item_rules&&!rule.eligibility_rules);
   const enrollment=rules.filter(rule=>rule.type==='enrollment'&&!rule.schedule).reduce((sum,rule)=>sum+(rule.points??0),0);
   return {name:program.name,points_name:{singular:program.points_name.singular,plural:program.points_name.plural},
-    earn:spend.length===1&&spend[0]!.spend_money&&spend[0]!.points?{points:spend[0]!.points,spend_money:{amount:String(spend[0]!.spend_money.amount),currency:spend[0]!.spend_money.currency}}:null,
+    earn:spend.length===1&&spend[0]!.spend_money&&spend[0]!.points?{points:spend[0]!.points,spend_money:{amount:spend[0]!.spend_money.amount,currency:spend[0]!.spend_money.currency}}:null,
     enrollment_points:enrollment,
     automatic_enrollment:program.automatic_enrollment_enabled!==false,
     rewards:rewards.filter(reward=>reward.status==='active').map(reward=>{
@@ -53,15 +53,15 @@ export function summarize(program:Pick<LoyaltyProgram,'name'|'points_name'|'earn
  * is optional: a sandbox with no active program, or a key without loyalty scopes, shows the store as it was.
  */
 export class Loyalty {
-  client:Client;auth:Auth;identity:IdentityStore;sandboxId:string;tokens:CustomerTokens;
+  client:Flint;auth:Auth;identity:IdentityStore;sandboxId:string;tokens:CustomerTokens;
   private cache?:{until:number;value:ProgramSummary|null};
   private balances=new Map<string,{until:number;value:{points:number;points_name:PointsName}|null}>();
   private warned=false;
-  constructor(client:Client,auth:Auth,identity:IdentityStore,sandboxId:string,tokens:CustomerTokens){this.client=client;this.auth=auth;this.identity=identity;this.sandboxId=sandboxId;this.tokens=tokens;}
+  constructor(client:Flint,auth:Auth,identity:IdentityStore,sandboxId:string,tokens:CustomerTokens){this.client=client;this.auth=auth;this.identity=identity;this.sandboxId=sandboxId;this.tokens=tokens;}
 
   private skip(error:unknown,what:string):null{
     // Missing loyalty scopes or a brief outage hide loyalty instead of breaking the page. Log the first one only.
-    if(!this.warned){this.warned=true;console.warn(JSON.stringify({event:'loyalty_unavailable',what,code:error instanceof SdkError?error.code:'UNKNOWN_ERROR',status:error instanceof SdkError?error.status:undefined}));}
+    if(!this.warned){this.warned=true;console.warn(JSON.stringify({event:'loyalty_unavailable',what,code:error instanceof FlintError?error.code:'UNKNOWN_ERROR',status:error instanceof FlintError?error.status:undefined}));}
     return null;
   }
 
@@ -72,7 +72,7 @@ export class Loyalty {
       const program=(await this.client.loyaltyPrograms.list({status:['active'],page_size:1},this.auth.merchant())).data[0];
       if(program){
         const rewards:LoyaltyReward[]=[];
-        for await(const reward of this.client.loyaltyRewards.listItems({loyalty_program_id:program.loyalty_program_id,status:['active'],page_size:100},this.auth.merchant()))rewards.push(reward);
+        for await(const reward of this.client.loyaltyRewards.list({loyalty_program_id:program.loyalty_program_id,status:['active'],page_size:100},this.auth.merchant()))rewards.push(reward);
         value=summarize(program,rewards);
       }
     }catch(error){value=this.skip(error,'program');}
@@ -107,7 +107,7 @@ export class Loyalty {
       try{
         const preview=await this.client.loyaltyRewardPreviews.create({order_id:input.order.order_id},buyer==='signed_in'?this.auth.merchant():this.auth.checkout(input.record));
         view.available_points=preview.available_points;
-        view.rewards=preview.rewards.map((reward):RewardOption=>({loyalty_reward_id:reward.loyalty_reward_id,name:reward.name,points_cost:reward.points_cost,can_apply:reward.can_apply,decline_reason:reward.decline_reason??null,discount_money:reward.discount_money?{amount:String(reward.discount_money.amount),currency:reward.discount_money.currency}:null}));
+        view.rewards=preview.rewards.map((reward):RewardOption=>({loyalty_reward_id:reward.loyalty_reward_id,name:reward.name,points_cost:reward.points_cost,can_apply:reward.can_apply,decline_reason:reward.decline_reason??null,discount_money:reward.discount_money?{amount:reward.discount_money.amount,currency:reward.discount_money.currency}:null}));
       }catch(error){
         // The confirmed credential was replaced, for example when the checkout was refreshed: the buyer confirms again.
         if(buyer==='confirmed'&&condition(error,'loyalty')==='LOYALTY_VERIFICATION_REQUIRED')buyer=view.buyer='guest';

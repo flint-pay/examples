@@ -1,4 +1,4 @@
-import type {OrderPaymentAttempt,Order} from '@flintpay/node';
+import type {OrderPaymentAttempt,Order} from '@flintpay/sdk';
 import type {SourcedOrder} from './engine.ts';
 export type NextStep='done'|'pay_remaining'|'new_payment'|'capture'|'authenticate'|'resume'|'wait'|'bank_processing';
 export function nextStep(attempt:OrderPaymentAttempt|undefined,order?:SourcedOrder):NextStep {

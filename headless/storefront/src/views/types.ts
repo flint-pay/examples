@@ -3,7 +3,7 @@
 // only the fields a view uses, so the app can pass the SDK objects through.
 // Everything is optional where the Flint schema marks it optional.
 
-export type Money = { amount: string; currency: string };
+export type Money = { amount: number; currency: string };
 
 export interface GiftChallengeView {
   challenge_id: string;

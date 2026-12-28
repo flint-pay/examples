@@ -9,9 +9,9 @@ import type {ContentfulStatusCode} from 'hono/utils/http-status';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import type {IncomingMessage} from 'node:http';
-import {SdkError,errors} from '@flintpay/node';
-import type {Client,CreateCheckoutSessionCustomerVerificationRequestInput,CreateCustomerAddressRequestInput,DeliveryAddressRequestInput,MoneyValue,OrderTaxLocationFullAddressRequestInput,UpdateCustomerAddressRequestInput} from '@flintpay/node';
-import type {Address} from '@flintpay/node';
+import {FlintError,type WebhookEventRecord} from '@flintpay/sdk';
+import type {Flint,CreateCheckoutSessionCustomerVerificationRequest,CreateCustomerAddressRequest,DeliveryAddressInput,Money,OrderTaxLocationFullAddressInput,UpdateCustomerAddressRequest} from '@flintpay/sdk';
+import type {Address} from '@flintpay/sdk';
 import {SDK_VERSION} from './config.ts';
 import type {Config} from './config.ts';
 import {createAuth} from './flint/auth.ts';
@@ -45,7 +45,7 @@ import {hasAffirmAction} from '../public/js/checkout-logic.js';
 import {trustedClientIp} from './security/client-ip.ts';
 
 type Env={Bindings:{incoming?:IncomingMessage};Variables:{session:Session;user:User|undefined;requestId:string;returnNext?:string;form?:ViewContext['form']}};
-export type AppOptions={config:Config;preflight:Preflight;client?:Client;store?:Store;identity?:IdentityStore};
+export type AppOptions={config:Config;preflight:Preflight;client?:Flint;store?:Store;identity?:IdentityStore};
 type Body=Record<string,unknown>;
 function text(value:unknown,max=255):string {if(typeof value!=='string'||value.length>max)throw new LocalError('INVALID_INPUT');return value.trim();}
 function password(value:unknown):string{if(typeof value!=='string'||value.length>256)throw new LocalError('INVALID_INPUT');return value;}
@@ -60,8 +60,8 @@ async function body(c:Context<Env>):Promise<Body>{
   if(!value||typeof value!=='object'||Array.isArray(value))throw new LocalError('INVALID_INPUT');return value as Body;
 }
 function asRecord(value:unknown):Body{if(!value||typeof value!=='object'||Array.isArray(value))throw new LocalError('INVALID_INPUT');return value as Body;}
-function approvedMoney(value:unknown):MoneyValue{const record=asRecord(value);const amount=text(record.amount,20);const currency=text(record.currency,3);if(!/^\d+$/.test(amount)||!/^[A-Z]{3}$/.test(currency))throw new LocalError('INVALID_AMOUNT');return {amount:amount as `${bigint}`,currency};}
-function sameBillingAddress(saved:(Omit<Address,'line2'>&{line2?:string|null})|null|undefined,address:OrderTaxLocationFullAddressRequestInput):boolean{
+function approvedMoney(value:unknown):Money{const record=asRecord(value);const amount=typeof record.amount==='number'?String(record.amount):text(record.amount,20);const currency=text(record.currency,3);if(!/^\d+$/.test(amount)||!Number.isSafeInteger(Number(amount))||!/^[A-Z]{3}$/.test(currency))throw new LocalError('INVALID_AMOUNT');return {amount:Number(amount),currency};}
+function sameBillingAddress(saved:(Omit<Address,'line2'>&{line2?:string|null})|null|undefined,address:OrderTaxLocationFullAddressInput):boolean{
   return !!saved&&(['line1','city','state','postal_code','country'] as const).every(field=>saved[field]===address[field])&&(saved.line2??'').trim()===(address.line2??'').trim();
 }
 
@@ -135,17 +135,25 @@ export function createApp(options:AppOptions){
   app.get('/js/*',serveStatic({root:publicRoot}));app.get('/images/*',serveStatic({root:publicRoot}));app.get('/styles.css',serveStatic({root:publicRoot}));
   app.post('/webhooks/flint',async c=>{
     if(!config.webhookSecret)return c.body(null,404);
-    const raw=new Uint8Array(await c.req.arrayBuffer());let event:Body;
-    try{event=asRecord(client.verifyWebhook(raw,c.req.raw.headers,config.webhookSecret).event);}catch{return c.json({error:'invalid_signature'},400);}
+    const raw=new Uint8Array(await c.req.arrayBuffer());let event:WebhookEventRecord;
+    try{event=await client.with(auth.merchant()).webhooks.verify(raw,c.req.raw.headers,{secret:config.webhookSecret});}
+    catch(error){
+      if(!(error instanceof FlintError))throw error;
+      if(error.code==='webhook_invalid')return c.json({error:'invalid_signature'},400);
+      const original=error.error as WebhookEventRecord|undefined;
+      if(error.code!=='webhook_version_mismatch'||original?.payload_version!==1)return c.body(null,500);
+      event=original;
+    }
     if(event.mode!=='test')return c.json({error:'invalid_mode'},400);
-    const eventId=c.req.header('webhook-id');if(!eventId||typeof event.event_type!=='string')return c.json({error:'invalid_event'},400);
-    // Current events (payload_version 2) carry the resource in data.object; an event queued before that keeps its flat data.
-    const data=asRecord(event.data);const resource=event.payload_version===1?data:data.object&&typeof data.object==='object'&&!Array.isArray(data.object)?data.object as Body:{};const objectId=resource[`${event.event_type.split('.')[0]}_id`];
+    const {webhook_event_id:eventId,event_type:type,data}=event;
+    // Events queued before payload version 2 keep the ID in data.
+    const resource=(event.payload_version===1?data:data?.object) as Body|undefined;
+    const objectId=resource?.[`${type.split('.')[0]}_id`];
     store.transaction(()=>{
-      const inserted=store.run('INSERT OR IGNORE INTO webhook_events VALUES(?,?,?,?)',eventId,event.event_type as string,typeof objectId==='string'?objectId:null,Date.now());
+      const inserted=store.run('INSERT OR IGNORE INTO webhook_events VALUES(?,?,?,?)',eventId,type,typeof objectId==='string'?objectId:null,Date.now());
       if(inserted.changes!==1)return;
-      if(event.event_type==='order.paid'&&typeof resource.order_id==='string')store.run('INSERT OR IGNORE INTO order_signals VALUES(?,?)',resource.order_id,Date.now());
-      if(event.event_type==='checkout_session.invalidated'&&typeof resource.checkout_session_id==='string')store.run('UPDATE checkouts SET needs_replacement=1 WHERE checkout_session_id=?',resource.checkout_session_id);
+      if(type==='order.paid'&&typeof objectId==='string')store.run('INSERT OR IGNORE INTO order_signals VALUES(?,?)',objectId,Date.now());
+      if(type==='checkout_session.invalidated'&&typeof objectId==='string')store.run('UPDATE checkouts SET needs_replacement=1 WHERE checkout_session_id=?',objectId);
     });
     return c.json({received:true});
   });
@@ -203,7 +211,7 @@ export function createApp(options:AppOptions){
     const address=confirming||!input.email?undefined:email(input.email);
     try{
       await checkouts.mutate(c.req.param('ref'),'checkout_verification',{purpose,channel,email:address},async(record,key)=>{
-        const verified=await client.checkoutSessions.createCustomerVerification(record.checkout_session_id!,{purpose,channel,...(address?{email:address}:{})} as CreateCheckoutSessionCustomerVerificationRequestInput,auth.checkout(record,key));
+        const verified=await client.checkoutSessions.createCustomerVerification(record.checkout_session_id!,{purpose,channel,...(address?{email:address}:{})} as CreateCheckoutSessionCustomerVerificationRequest,auth.checkout(record,key));
         const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits,...(address?{requested_email:address}:{})};checkouts.saveDetails(record,details);
       });
     }catch(error){throw verificationRefusal(error,{confirming,channel});}
@@ -224,7 +232,7 @@ export function createApp(options:AppOptions){
   }));
   async function quote(c:Context<Env>){
     const input=await body(c);
-    const destination:DeliveryAddressRequestInput=Object.fromEntries(Object.entries(asRecord(input.destination_address)).filter(([key])=>['line1','line2','city','state','postal_code','country'].includes(key)).map(([key,value])=>[key,text(value,200)]));
+    const destination:DeliveryAddressInput=Object.fromEntries(Object.entries(asRecord(input.destination_address)).filter(([key])=>['line1','line2','city','state','postal_code','country'].includes(key)).map(([key,value])=>[key,text(value,200)]));
     await checkouts.mutate(c.req.param('ref')!,'delivery_quote',{destination_address:destination},async(record,key,context)=>{
       const details=checkouts.details(record);const response=await client.deliveryQuotes.create({checkout_session_id:record.checkout_session_id!,expected_delivery_selection_id:context.delivery_selection_id,destination_address:destination},auth.checkout(record,key));
       details.delivery_quote=response as Quote;details.quote_input={destination_address:destination};details.quote_basis={selection_id:context.delivery_selection_id};
@@ -277,7 +285,7 @@ export function createApp(options:AppOptions){
   app.post('/checkout/:ref/billing-address',async c=>job(c,async()=>{
     const input=await body(c);const line1=text(input.line1,200),city=text(input.city,200),state=text(input.state,2),postal_code=text(input.postal_code,200),country=text(input.country,2),line2=input.line2===undefined?'':text(input.line2,200);
     if(!line1||!city||!state||!/^\d{5}(-\d{4})?$/.test(postal_code)||country!=='US')throw new LocalError('INVALID_INPUT');
-    const address:OrderTaxLocationFullAddressRequestInput={line1,city,state,postal_code,country,...(line2?{line2}:{})};
+    const address:OrderTaxLocationFullAddressInput={line1,city,state,postal_code,country,...(line2?{line2}:{})};
     await checkouts.mutate(c.req.param('ref'),'tax_location',{address},async(record,key)=>{
       const session=await client.checkoutSessions.get(record.checkout_session_id!,undefined,auth.checkout(record));const order=await payments.read(record);const details=checkouts.details(record);
       if(session.delivery_selection_required||details.delivery_quote||details.delivery_selection||order.tax?.enabled!==true)throw new LocalError('INVALID_INPUT');
@@ -289,7 +297,7 @@ export function createApp(options:AppOptions){
         if(previous||!sameBillingAddress(customer.billing_address,address)&&(!customer.billing_address&&!customer.shipping_address||ownedBilling)){
           // The customer's billing address is a copy of its default saved address: the first one is created as that default, and a correction replaces the saved address this checkout made.
           // Keep the original target and version when recovering a lost response.
-          type Saved={customer_id:string}&({create:CreateCustomerAddressRequestInput}|{customer_address_id:string;update:UpdateCustomerAddressRequestInput});
+          type Saved={customer_id:string}&({create:CreateCustomerAddressRequest}|{customer_address_id:string;update:UpdateCustomerAddressRequest});
           let input:Saved;
           if(previous?.body)input=JSON.parse(previous.body) as Saved;
           else if(ownedBilling){
@@ -343,8 +351,8 @@ export function createApp(options:AppOptions){
   });
   app.post('/checkout/:ref/gift-card/:giftCardId/remove',async c=>job(c,async()=>{const giftCardId=c.req.param('giftCardId');await checkouts.mutate(c.req.param('ref'),'gift_remove',{gift_card_id:giftCardId},async(record,key,context)=>{if(!context.order_version)throw new LocalError('NOT_FOUND',404);return client.orders.removeGiftCard(record.order_id!,giftCardId,{expected_version:context.order_version},auth.checkout(record,key));});}));
   app.post('/checkout/:ref/tip',async c=>job(c,async()=>{
-    const input=await body(c);let requested_tip:{calculation_type:'percent';percent:number}|{calculation_type:'amount';amount_money:{amount:`${bigint}`;currency:string}}|null;
-    if(input.clear===true)requested_tip=null;else if(input.percent!==undefined){const percent=Number(input.percent);if(!Number.isFinite(percent)||percent<1||percent>100)throw new LocalError('INVALID_TIP');requested_tip={calculation_type:'percent',percent};}else requested_tip={calculation_type:'amount',amount_money:{amount:decimalMinor(text(input.amount,20)) as `${bigint}`,currency:'USD'}};
+    const input=await body(c);let requested_tip:{calculation_type:'percent';percent:number}|{calculation_type:'amount';amount_money:{amount:number;currency:string}}|null;
+    if(input.clear===true)requested_tip=null;else if(input.percent!==undefined){const percent=Number(input.percent);if(!Number.isFinite(percent)||percent<1||percent>100)throw new LocalError('INVALID_TIP');requested_tip={calculation_type:'percent',percent};}else requested_tip={calculation_type:'amount',amount_money:{amount:decimalMinor(text(input.amount,20)),currency:'USD'}};
     await checkouts.mutate(c.req.param('ref'),'tip',{requested_tip},(record,key)=>client.orders.update(record.order_id!,{requested_tip},auth.checkout(record,key)));
   }));
   app.get('/checkout/:ref/saved-methods',async c=>{own(c);const current=await state(c);const methods=await client.paymentMethods.list({status:['active']},auth.checkout(current.read.record));return c.json({state:{...current.state,saved_methods:buyerSafe(methods.data)}});});
@@ -365,7 +373,7 @@ export function createApp(options:AppOptions){
     // A refresh whose outcome is unknown is replayed with its own key before anything else, or it blocks every later pay.
     if(checkouts.pendingInput(ref,'tax_refresh')){
       // No payment was sent on this press, so a failed replay gets the tax message; the journal keeps the refresh's own outcome.
-      try{await refreshTax();}catch(error){if(error instanceof SdkError)throw new LocalError('ORDER_TAX_NOT_READY',409);throw error;}
+      try{await refreshTax();}catch(error){if(error instanceof FlintError)throw new LocalError('ORDER_TAX_NOT_READY',409);throw error;}
       return refreshed();
     }
     let result:PaymentResult;

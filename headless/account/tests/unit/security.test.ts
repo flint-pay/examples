@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import type {BuyerGiftCardTransaction,PaymentSourceSummary,PickupFulfillmentDetails} from '@flintpay/node';
+import type {BuyerGiftCardTransaction,PaymentSourceSummary,PickupFulfillmentDetails} from '@flintpay/sdk';
 import {returnPath} from '../../src/security/paths.ts';
 import {resourceHint} from '../../src/security/hints.ts';
 import {project,safeNested,clientAction} from '../../src/flint/projection.ts';
@@ -26,11 +26,11 @@ test('all six email families are hints and a wrong merchant or environment never
 test('allowlisted DTOs discard unknown fields, merchant metadata, and credentials in nested fields',()=>{
   const data={order_id:'ord_example',metadata:{customer:'private'},internal_note:'private',checkout_auth_token:'example_checkout_credential',customer_id:'cus_other',line_items:[{name:'Example',metadata:{secret:'private'},new_private_field:'private',description:'flint_cses_PLACEHOLDER'}],buyer_actions:[{kind:'start_return',is_available:true,is_required:false}]};
   const safe=project('order',data);assert.equal('metadata'in safe,false);assert.equal('checkout_auth_token'in safe,false);assert.deepEqual(safe.line_items,[{name:'Example'}]);assert.equal(safe.buyer_actions.length,1);
-  assert.deepEqual(safeNested({secret:'secret',refresh_token:'secret',amount:'1',currency:'USD'}),{amount:'1',currency:'USD'});
+  assert.deepEqual(safeNested({secret:'secret',refresh_token:'secret',amount:1,currency:'USD'}),{amount:1,currency:'USD'});
   assert.equal(clientAction(undefined),undefined);
 });
 test('gift history retains published transaction names and dates without legacy aliases',()=>{
-  const transaction={gift_card_id:'gfc_example',gift_card_transaction_id:'gct_example',transaction_type:'redeem',posted_at:'2026-01-02T12:00:00Z',sequence:2,amount_money:{amount:'-500',currency:'USD'},balance_before_money:{amount:'2500',currency:'USD'},balance_after_money:{amount:'2000',currency:'USD'}} satisfies BuyerGiftCardTransaction;
+  const transaction={gift_card_id:'gfc_example',gift_card_transaction_id:'gct_example',transaction_type:'redeem',posted_at:'2026-01-02T12:00:00Z',sequence:2,amount_money:{amount:-500,currency:'USD'},balance_before_money:{amount:2500,currency:'USD'},balance_after_money:{amount:2000,currency:'USD'}} satisfies BuyerGiftCardTransaction;
   const safe=project('transaction',{...transaction,type:'private legacy type',created_at:'private legacy date',metadata:{private:'private'}});
   assert.deepEqual(safe,{gift_card_transaction_id:transaction.gift_card_transaction_id,transaction_type:transaction.transaction_type,amount_money:transaction.amount_money,balance_after_money:transaction.balance_after_money,posted_at:transaction.posted_at});
 });
@@ -57,7 +57,7 @@ test('opaque sessions rotate and unknown accounts still run the password derivat
   }finally{identity.close();}
 });
 test('authority builders never mix merchant, customer, and checkout credentials',()=>{
-  const auth=createAuth('flint_test_PLACEHOLDER');assert.deepEqual(auth.customer('example customer credential'),{customerToken:'example customer credential'});assert.deepEqual(auth.merchant(),{apiKey:'flint_test_PLACEHOLDER'});
+  const auth=createAuth('flint_test_PLACEHOLDER');assert.deepEqual(auth.customer('example customer credential'),{token:'example customer credential'});assert.deepEqual(auth.merchant(),{token:'flint_test_PLACEHOLDER'});
   assert.equal('apiKey'in auth.customer('example customer credential'),false);
 });
 test('configuration refuses live keys and external HTTP origins',()=>{

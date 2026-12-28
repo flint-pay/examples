@@ -5,7 +5,7 @@ import { checkoutPage } from '../../src/views/pages/checkout.ts';
 import { browserMessages, copy, messages } from '../../src/copy.ts';
 import type { CheckoutData, CheckoutState, PageContext } from '../../src/views/types.ts';
 
-const usd = (amount: string) => ({ amount, currency: 'USD' });
+const usd=(amount:number)=>({amount, currency: 'USD' });
 
 function state(over: { tax?: Record<string, unknown> | null; delivery?: boolean; kind?: 'order' | 'subscription'; billing?: Record<string, string> | null; collection?: string } = {}): CheckoutState {
   const tax = over.tax === undefined ? { enabled: true, status: 'requires_location', available_location_inputs: ['provided'] } : over.tax;
@@ -16,15 +16,15 @@ function state(over: { tax?: Record<string, unknown> | null; delivery?: boolean;
     session: { status: 'open', delivery_selection_required: over.delivery ?? false },
     order: {
       order_id: 'ord_unit',
-      line_items: [{ name: 'Class', quantity: 1, total_money: usd('3500') }],
-      pricing_amounts: { subtotal_money: usd('3500'), total_money: usd('3500') },
-      settlement_amounts: { outstanding_money: usd('3500') },
+      line_items: [{ name: 'Class', quantity: 1, total_money: usd(3500) }],
+      pricing_amounts: { subtotal_money: usd(3500), total_money: usd(3500) },
+      settlement_amounts: { outstanding_money: usd(3500) },
       tax,
     },
     billing_address: over.billing ?? null,
     next: 'new_payment',
     notices: [],
-    approved_outstanding_money: usd('3500'),
+    approved_outstanding_money: usd(3500),
   } as unknown as CheckoutState;
 }
 

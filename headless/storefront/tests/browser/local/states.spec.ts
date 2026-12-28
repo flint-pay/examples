@@ -90,7 +90,7 @@ test('discount covering the order shows the settlement explanation and Confirm o
   await expect(page.getByTestId('sf-complete-payment-method')).toHaveText('Covered by discounts');
   const body = (await fixtureLog(request, 'chk_service')).log.find((entry) => entry.path === 'pay')!.body;
   expect(body.approved_collection_kind).toBe('settlement');
-  expect(body.approved_outstanding_money).toEqual({ amount: '0', currency: 'USD' });
+  expect(body.approved_outstanding_money).toEqual({ amount: 0, currency: 'USD' });
   expect(body.credential).toBeUndefined();
 });
 

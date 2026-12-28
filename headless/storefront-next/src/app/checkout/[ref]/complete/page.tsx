@@ -153,12 +153,12 @@ function Destination({ state }: { state: CheckoutState }) {
 /** How the order was paid, so the page works as a receipt: the card brand, Affirm, a bank account, or a gift card. */
 function PaymentLine({ state }: { state: CheckoutState }) {
   const total = state.order.pricing_amounts?.total_money ?? null;
-  const gift = (state.order.gift_card_settlements ?? []).reduce((sum, item) => sum + BigInt(item.amount_money?.amount ?? '0'), 0n);
-  const totalMinor = total ? BigInt(total.amount) : null;
+  const gift = (state.order.gift_card_settlements ?? []).reduce((sum, item) => sum + (item.amount_money?.amount ?? 0), 0);
+  const totalMinor = total?.amount ?? null;
   const paid = (state.order.payment_intents ?? []).filter((intent) => intent.status === 'succeeded' || intent.status === 'processing' || intent.status === 'requires_capture');
   const methods = [...new Set(paid.map((intent) => paymentMethodName(intent.payment_source)).filter(Boolean))];
-  if (gift > 0n) methods.push(copy.complete.methodGiftCard);
-  const text = gift > 0n && totalMinor !== null && gift >= totalMinor ? copy.complete.paidWithGiftCard : totalMinor === 0n ? copy.complete.coveredByDiscounts : methods.join(', ');
+  if (gift > 0) methods.push(copy.complete.methodGiftCard);
+  const text = gift > 0 && totalMinor !== null && gift >= totalMinor ? copy.complete.paidWithGiftCard : totalMinor === 0 ? copy.complete.coveredByDiscounts : methods.join(', ');
   return text ? <p className="summary-row" data-testid="sf-complete-payment-method"><span>{copy.complete.paymentMethod}</span> <span>{text}</span></p> : null;
 }
 

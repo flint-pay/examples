@@ -47,7 +47,7 @@ test('guest pays by card: blockers clear in order, totals follow the server, pay
   expect(payCount).toBe(1);
   const body = log.find((entry) => entry.path === 'pay')!.body;
   expect(body.approved_collection_kind).toBe('processor');
-  expect(body.approved_outstanding_money).toEqual({ amount: '7469', currency: 'USD' });
+  expect(body.approved_outstanding_money).toEqual({ amount: 7469, currency: 'USD' });
   expect(body.credential.kind).toBe('confirmation_token');
   expect(body.buyer_contact.email).toBe('buyer@example.test');
 });
@@ -205,7 +205,7 @@ test('a tip still queued when Pay is pressed is applied, and Pay asks again at t
   await expect(page).toHaveURL(/complete$/);
   fixture = await fixtureLog(request, 'chk_pickup');
   expect(fixture.payCount).toBe(1);
-  expect(fixture.log.find((entry) => entry.path === 'pay')!.body.approved_outstanding_money).toEqual({ amount: '8381', currency: 'USD' });
+  expect(fixture.log.find((entry) => entry.path === 'pay')!.body.approved_outstanding_money).toEqual({ amount: 8381, currency: 'USD' });
 });
 
 test('a wallet confirmed while a tip is still saving fails the sheet and asks again at the new total', async ({ page, request }) => {
@@ -410,7 +410,7 @@ test('stale tax that changes the total shows the new amount and pays only after 
   await expect(page).toHaveURL(/complete$/);
   const fixture = await fixtureLog(request, 'chk_service');
   expect(fixture.payCount).toBe(2);
-  expect(fixture.log.filter((entry) => entry.path === 'pay').at(-1)!.body.approved_outstanding_money.amount).toBe(amount);
+  expect(fixture.log.filter((entry) => entry.path === 'pay').at(-1)!.body.approved_outstanding_money.amount).toBe(Number(amount));
 });
 
 test('stale tax that cannot be refreshed shows a recoverable message without a reference ID or a second pay', async ({ page, request }) => {
@@ -527,7 +527,7 @@ test('gift card: unavailable, challenge, partial, and full coverage use settleme
   expect(body.approved_collection_kind).toBe('settlement');
   expect(body.credential).toBeUndefined();
   expect(body.approved_order_version).toBe(3);
-  expect(body.approved_gift_card_money).toEqual({ amount: '7469', currency: 'USD' });
+  expect(body.approved_gift_card_money).toEqual({ amount: 7469, currency: 'USD' });
   const logText = JSON.stringify((await fixtureLog(request, 'chk_card')).log);
   expect(logText).not.toContain('FULLCARD');
 });

@@ -11,7 +11,7 @@ const merchant = 'https://merchant.example.test';
 const stripe = 'https://js.stripe.com';
 
 // These local documents exercise the acceptance boundary; they never contact a provider.
-async function boundary(browser: Browser, options: { manual?: boolean; manualMenuitem?: boolean; verification?: string; attempts?: unknown[]; paid?: string } = {}) {
+async function boundary(browser: Browser, options: { manual?: boolean; manualMenuitem?: boolean; verification?: string; attempts?: unknown[]; paid?: number } = {}) {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   let payments = 0;
   try {
@@ -38,7 +38,7 @@ async function boundary(browser: Browser, options: { manual?: boolean; manualMen
       card: (target: typeof page) => Driver.prototype.card.call({} as Driver, target),
       operator: { clients: { clients: { A: { orders: {
         get: async () => ({ payment_status: 'unpaid', payment_intent_ids: [], settlement_amounts: {
-          paid_money: { amount: options.paid ?? '0', currency: 'USD' }, outstanding_money: { amount: '1000', currency: 'USD' },
+          paid_money: { amount: options.paid ?? 0, currency: 'USD' }, outstanding_money: { amount: 1000, currency: 'USD' },
         } }), listPaymentAttempts: async () => ({ data: options.attempts ?? [] }),
       } } } } },
     } as unknown as Driver;
@@ -71,6 +71,6 @@ test('instant-only bank acceptance proves absence and card availability without 
     await assert.rejects(() => boundary(browser, { attempts: [{ status: 'processing' }] }), { code: 'INSTANT_ONLY_BOUNDARY_MUST_NOT_CHARGE' });
   });
   await t.test('collected money fails even without an attempt in the list', async () => {
-    await assert.rejects(() => boundary(browser, { paid: '1' }), { code: 'INSTANT_ONLY_BOUNDARY_MUST_NOT_CHARGE' });
+    await assert.rejects(() => boundary(browser, { paid: 1 }), { code: 'INSTANT_ONLY_BOUNDARY_MUST_NOT_CHARGE' });
   });
 });

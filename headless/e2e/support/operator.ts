@@ -1,4 +1,4 @@
-import type {CreateInvoiceRequestInput,CreateOrderRequestInput,InvoicePaymentPolicy,UpdateSettingsRequestInput} from '@flintpay/node';
+import type {CreateInvoiceRequest,CreateOrderRequest,InvoicePaymentPolicy,UpdateSettingsRequest} from '@flintpay/sdk';
 import type { PublicClient } from './sdk.ts';
 import { VerifiedClients } from './sdk.ts';
 import { Ledger } from './ledger.ts';
@@ -8,7 +8,7 @@ import type { Sandbox } from './config.ts';
 import { invariant, requestId, digest } from './safe.ts';
 import { money } from './money.ts';
 import {randomBytes,randomUUID} from 'node:crypto';
-import {SdkError} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
 import {trustedChallengeUrl} from './flint-boundary.ts';
 
 // Only published merchant SDK methods. No provider, live sandbox management or RPC calls.
@@ -84,9 +84,9 @@ export class Operator {
       const [resource, method] = step.operation.split('.');
       const target = (client as any)[resource];
       invariant(typeof target?.[`${method}`] === 'function', 'PUBLISHED_OPERATION_UNAVAILABLE');
-      const response = await target[`${method}`](...step.args, { idempotencyKey: key });
+      const {data, response} = await target[method](...step.args, { idempotencyKey: key }).withResponse();
       // Never persist raw HTTP request metadata, authorization or cookie headers.
-      return { data: response, requestId: requestId(response.lastResponse?.requestId) };
+      return { data, requestId: requestId(response.requestId) };
     }, async response => {
       const creates = [...step.creates];
       const reviewAt = new Date(this.runDate() + 30 * 86400_000).toISOString();
@@ -107,19 +107,19 @@ export class Operator {
   async applyPlan(steps: PlanStep[]): Promise<void> {
     for (const step of steps) await this.execute(step);
   }
-  async issueInvoice(name: string, customerId: string, email: string, enabledPaymentOptions: NonNullable<NonNullable<CreateInvoiceRequestInput['collection']>['payment_policy']>['enabled_payment_options'] = ['card']): Promise<any> {
+  async issueInvoice(name: string, customerId: string, email: string, enabledPaymentOptions: NonNullable<NonNullable<CreateInvoiceRequest['collection']>['payment_policy']>['enabled_payment_options'] = ['card']): Promise<any> {
     const date = this.runDate();
     const reviewAt = new Date(date + 30 * 86400_000).toISOString();
     const ach = enabledPaymentOptions?.includes('ach_debit') === true;
     const service = ach ? this.fixtures.products?.['brewing-class'] : undefined;
     if (ach) invariant(service?.variantId, 'ACH_INVOICE_SERVICE_FIXTURE_REQUIRED');
-    const orderInput: CreateOrderRequestInput = {
-      customer_id: customerId, line_items: ach ? [{ type: 'variant', variant_id: service!.variantId, quantity: 1 }] : [{ type: 'custom', name: 'Acceptance service', quantity: 1, unit_price_money: { amount: '12000', currency: 'USD' }, fulfillment: { requirement: 'none' }, tax: { taxable: true } }],
+    const orderInput: CreateOrderRequest = {
+      customer_id: customerId, line_items: ach ? [{ type: 'variant', variant_id: service!.variantId, quantity: 1 }] : [{ type: 'custom', name: 'Acceptance service', quantity: 1, unit_price_money: { amount: 12000, currency: 'USD' }, fulfillment: { requirement: 'none' }, tax: { taxable: true } }],
       tax: { enabled: true, location: { address_source: 'provided', address_type: 'billing_address', address: { line1: '11 Wall Street', city: 'New York', state: 'NY', postal_code: '10005', country: 'US' } } },
       metadata: { e2e_run: this.ledger.run },
     };
     const order = await this.execute({ name: `${name}-order`, sandbox: 'A', operation: 'orders.create', args: [orderInput], creates: [{ path: 'order_id', type: 'order', cleanup: 'review', reviewAt }], purpose: name });
-    const invoiceInput: CreateInvoiceRequestInput = {
+    const invoiceInput: CreateInvoiceRequest = {
       type: 'order', order_id: order.data.order_id,
       collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: enabledPaymentOptions } },
       payment_due: { type: 'date', due_date: new Date(date + 14 * 86400_000).toISOString().slice(0,10) }, recipient_email: email, metadata: { e2e_run: this.ledger.run },
@@ -140,7 +140,7 @@ export class Operator {
     const response = await this.execute({ name: 'gift-funding-customer', sandbox: 'A', operation: 'customers.create', args: [{ email, name: 'Acceptance funding buyer', external_reference_id: `${this.ledger.run}-gift-funding` }], creates: [{ path: 'customer_id', type: 'customer', cleanup: 'review', reviewAt: new Date(this.runDate() + 30 * 86400_000).toISOString() }], purpose: 'gift-funding' });
     return response.data.customer_id;
   }
-  async issueGiftCard(name: string, value = '2500', email?: string): Promise<any> {
+  async issueGiftCard(name: string, value = 2500, email?: string): Promise<any> {
     const reviewAt = new Date(this.runDate() + 30 * 86400_000).toISOString();
     const buyerId = await this.fundingCustomer();
     const response = await this.execute({ name, sandbox: 'A', operation: 'giftCards.create', args: [{ currency: 'USD', external_reference_id: `${this.ledger.run}-${name}`, funding: { source: { funding_source_type: 'external_payment', reference_id: `${this.ledger.run}-${name}`, buyer_id: buyerId }, consideration_money: { amount: value, currency: 'USD' }, value_money: { amount: value, currency: 'USD' } }, ...(email ? { notification: { email } } : {}) }], creates: [{ path: 'gift_card.gift_card_id', type: 'gift_card', cleanup: 'gift_card', reviewAt }], purpose: name });
@@ -163,7 +163,7 @@ export class Operator {
     let lookups=0,tripped=false;
     for(let index=0;index<3&&!tripped;index++){
       const name=`challenge-probe-${++this.giftChallengeProbeSequence}`,reviewAt=new Date(this.runDate()+86400000).toISOString();
-      const order=await this.execute({name:`${name}-order`,sandbox:'A',operation:'orders.create',args:[{line_items:[{type:'custom',name:'Gift card verification probe',quantity:1,unit_price_money:{amount:'200',currency:'USD'},fulfillment:{requirement:'none'},tax:{taxable:false}}],metadata:{e2e_run:this.ledger.run}}],creates:[{path:'order_id',type:'order',cleanup:'review',reviewAt}],purpose:'gift-challenge-probe'});
+      const order=await this.execute({name:`${name}-order`,sandbox:'A',operation:'orders.create',args:[{line_items:[{type:'custom',name:'Gift card verification probe',quantity:1,unit_price_money:{amount:200,currency:'USD'},fulfillment:{requirement:'none'},tax:{taxable:false}}],metadata:{e2e_run:this.ledger.run}}],creates:[{path:'order_id',type:'order',cleanup:'review',reviewAt}],purpose:'gift-challenge-probe'});
       const launched=await this.execute({name:`${name}-session`,sandbox:'A',operation:'checkoutSessions.create',args:[{type:'order',order_id:order.data.order_id,surface:'headless',page_origin:origin,payment_return_url:new URL('/',origin).href}],creates:[{path:'checkout_session_id',type:'checkout_session',cleanup:'checkout_session',reviewAt}],purpose:'gift-challenge-probe'});
       const sessionId=launched.data.checkout_session_id,secret=launched.data.checkout_auth_token;
       invariant(sessionId&&secret,'CHALLENGE_PROBE_AUTHORITY_REQUIRED');
@@ -171,8 +171,8 @@ export class Operator {
         for(let attempt=0;attempt<5&&lookups<15;attempt++){
           lookups++;const fresh=await client.orders.get(order.data.order_id);invariant(fresh.version,'CHALLENGE_PROBE_REVISION_REQUIRED');
           let code:string|undefined;
-          try{await client.orders.applyGiftCard(order.data.order_id,{code:`E2ENOPE${randomBytes(12).toString('base64url')}`,expected_version:fresh.version},{authMode:'checkout',credentials:{CheckoutSessionBearer:secret},idempotencyKey:randomUUID(),maxAttempts:1});}
-          catch(error){if(error instanceof SdkError)code=error.code;else throw error;}
+          try{await client.orders.applyGiftCard(order.data.order_id,{code:`E2ENOPE${randomBytes(12).toString('base64url')}`,expected_version:fresh.version},{token:secret,idempotencyKey:randomUUID(),maxRetries:0});}
+          catch(error){if(error instanceof FlintError)code=error.code;else throw error;}
           invariant(code==='GIFT_CARD_UNAVAILABLE'||code==='GIFT_CARD_CHALLENGE_REQUIRED','CHALLENGE_TRIP_UNEXPECTED_OUTCOME');
           if(code==='GIFT_CARD_CHALLENGE_REQUIRED'){
             if(attempt===0){tripped=true;this.giftChallengeTrippedAt=Date.now();this.ledger.state.giftChallengeTrippedAt=this.giftChallengeTrippedAt;await this.ledger.save();}
@@ -291,4 +291,4 @@ export class Operator {
   }
 }
 
-function clearCustomerAccount():UpdateSettingsRequestInput{return {customer_account:null};}
+function clearCustomerAccount():UpdateSettingsRequest{return {customer_account:null};}

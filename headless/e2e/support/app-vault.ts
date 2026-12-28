@@ -7,7 +7,7 @@ import type { Stats } from 'node:fs';
 import { constants } from 'node:fs';
 import { lstat, realpath, readdir, readFile, open } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { Client } from '@flintpay/node';
+import { Flint } from '@flintpay/sdk';
 import { alias, API_ORIGIN } from './config.ts';
 import type { Config } from './config.ts';
 import type { Driver } from './driver.ts';
@@ -56,8 +56,8 @@ export class SealedCredential {
   [Symbol.toPrimitive](): never { throw new HarnessError('SEALED_CREDENTIAL_SERIALIZATION'); }
   [inspect.custom](): string { return '[sealed]'; }
 }
-export function anonymousSessionClient(ids?: Set<string>, transport: typeof fetch = fetch): Client {
-  return new Client({ baseUrl: API_ORIGIN, transport: pinnedFetch(transport, ids), maxAttempts: 1, timeoutMs: 30_000 });
+export function anonymousSessionClient(ids?: Set<string>, transport: typeof fetch = fetch): Flint {
+  return new Flint({ apiKey: null, baseUrl: API_ORIGIN, fetch: pinnedFetch(transport, ids), maxRetries: 0, timeoutMs: 30_000 });
 }
 export async function sessionCall<T>(call: () => Promise<T>): Promise<T> {
   try { return await call(); } catch (error) { throw apiFailure(error); }

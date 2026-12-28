@@ -2,7 +2,7 @@ import { html, raw } from 'hono/html';
 import type { HtmlEscapedString } from 'hono/utils/html';
 import { common, errorMessage, fieldMessage, fill, type CopyParams } from '../copy.ts';
 import { formatDate, formatDateTime, formatMoney, isoString, safeJson } from './format.ts';
-import type { MoneyValue, PageError, RenderContext } from './types.ts';
+import type { Money, PageError, RenderContext } from './types.ts';
 
 export type Html = HtmlEscapedString | Promise<HtmlEscapedString>;
 
@@ -33,7 +33,7 @@ export function cls(...names: Array<string | false | null | undefined>): string 
 export interface Fmt {
   date(value: string | undefined | null): string;
   dateTime(value: string | undefined | null): string;
-  money(value: MoneyValue | undefined | null): string;
+  money(value: Money | undefined | null): string;
 }
 
 export function fmtFor(ctx: Pick<RenderContext, 'timeZone'>): Fmt {
@@ -46,7 +46,7 @@ export function fmtFor(ctx: Pick<RenderContext, 'timeZone'>): Fmt {
 }
 
 /** A money amount with the data hooks tests read. */
-export function money(value: MoneyValue | undefined | null, options: { testid?: string; className?: string } = {}): Html {
+export function money(value: Money | undefined | null, options: { testid?: string; className?: string } = {}): Html {
   if (!value) return html``;
   return html`<span class="${cls('money', options.className)}"${attrs({
     'data-testid': options.testid,

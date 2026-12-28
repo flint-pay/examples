@@ -2,7 +2,7 @@
 
 > Start a new project with the standalone [Customer account portal](https://github.com/flint-pay/customer-account-portal) repository. This copy remains available for existing links and cross-app tests.
 
-A customer account that runs on your own origin. Buyers sign in with your login, and every page, form, and payment is served by this app. The browser never calls Flint. The app talks to Flint from its server with the published `@flintpay/node` SDK and loads Stripe.js from Stripe for card entry.
+A customer account that runs on your own origin. Buyers sign in with your login, and every page, form, and payment is served by this app. The browser never calls Flint. The app talks to Flint from its server with `@flintpay/sdk` and loads Stripe.js from Stripe for card entry.
 
 The store is Cedar & Stone, a fictional coffee roaster in Austin. Emails that Flint sends show your sandbox's business name, which can differ.
 
@@ -185,12 +185,11 @@ Browser tests keep traces, screenshots, and videos off, because they capture sig
 
 ## Limitations
 
-- It uses `@flintpay/node` 9.0.0-beta.2.
+- It uses `@flintpay/sdk` 10.0.0-beta.1.
 - Gift card emails that Flint sends open Flint's own gift card page in every customer account mode. That is an intentional part of Flint's hosted design, not a missing API. On a live store with a checkout custom domain, the page uses your checkout hostname. This example doesn't link to it. Buyers can paste the link from that email into this account's Gift cards page to save the card and see its balance. The page reads the link in the browser without opening it, ignores its query, and sends only the grant ID and token to this app. It accepts https links on any host, and http only on localhost.
 - This example doesn't sell gift cards. Cards you issue with `POST /v1/gift-cards` return their code once, so you can deliver those yourself.
 - Saving a gift card on the Gift cards pages doesn't go through Flint's gift card challenge. The check runs when a buyer applies a code to an invoice or an exchange payment. A saved gift card isn't applied to a payment automatically: the buyer enters the code on the pay page.
 - The gift card check runs on a Flint page in an iframe. If the frame can't load or answer, the buyer gets Try again for up to three frames, then the message that gift card codes can't be checked right now. The app doesn't try to get around the check.
-- `npm run setup -- --apply` can't yet start from a sandbox that has no customer account settings. It records that state before it writes anything, but the pinned SDK can't restore it afterward, so the script stops. Use a sandbox whose customer account settings already exist.
 - Email changes use codes only. Merchant-hosted accounts don't use confirmation links.
 - Closed accounts are found through the deletion requests list, because the customer record doesn't show a deletion state.
 - The sample login is not production identity.

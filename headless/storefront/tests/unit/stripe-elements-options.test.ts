@@ -17,7 +17,7 @@ const element = () => ({ on() {}, mount() {}, destroy() {}, clear() {}, update()
 };
 const { createStripePayment } = await import('../../public/js/stripe-payment.js');
 
-const amount = { amount: '1800', currency: 'USD' };
+const amount = { amount: 1800, currency: 'USD' };
 const guidance = (mode: string, extra: Record<string, unknown> = {}) => ({
   publishable_key: 'pk_unit',
   account_id: 'acct_unit',

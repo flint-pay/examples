@@ -1,9 +1,10 @@
-import type {Client,Order,CheckoutSession,DeliveryQuoteChoiceGroupResource,Address,DeliveryPickupAvailabilityLocationResource,DeliveryAddressRequestInput,DeliveryBuyerLocationRequestInput,OrderTaxLocationFullAddressRequestInput,Subscription} from '@flintpay/node';
+import {restoreAmount} from '../security/money.ts';
+import type {Flint,Order,CheckoutSession,DeliveryQuoteChoiceGroupResource,Address,DeliveryPickupAvailabilityLocationResource,DeliveryAddressInput,DeliveryBuyerLocationInput,OrderTaxLocationFullAddressInput,Subscription} from '@flintpay/sdk';
 import {createHash} from 'node:crypto';
 import {TIP_PERCENTS} from '../../public/js/checkout-logic.js';
 import type {Auth} from './auth.ts';
 import {LocalError,unknownOutcome,appError,condition,sessionEnded} from './errors.ts';
-import {SdkError,errors} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
 import {challengeFromError,confirmWithSession,newChallengeId,sessionTag,applyWithProof} from './gift-challenge.ts';
 import type {GiftChallengeView} from '../views/types.ts';
 import {logGiftChallenge,logLaunchInvalid} from '../security/log.ts';
@@ -22,7 +23,7 @@ import {attemptOpen} from '../payments/next-step.ts';
 export type Quote={delivery_quote_id:string;choice_groups:DeliveryQuoteChoiceGroupResource[];expires_at:string;input_requirements:unknown[];buyer_reasons?:string[];status:string};
 export type PickupPreviewLocation={location_id:string;name:string;address?:Address;distance_meters?:number;delivery_method_ids:string[]};
 export type PickupPreview={postal_code:string;country:string;evaluated_at:string;locations:PickupPreviewLocation[]};
-export type Details={name?:string;contact?:{email?:string|null;phone?:string|null};billing_address?:OrderTaxLocationFullAddressRequestInput;customer_billing_address?:OrderTaxLocationFullAddressRequestInput;delivery_quote?:Quote;delivery_selection?:{delivery_selection_id?:string;[key:string]:unknown};pickup_preview?:PickupPreview;quote_basis?:{selection_id:string|null};quote_input?:{destination_address?:DeliveryAddressRequestInput;buyer_location?:DeliveryBuyerLocationRequestInput;pickup_location_id?:string};verification?:{customer_verification_id:string;status:string;purpose?:string;channel?:string;email?:string;phone_last_digits?:string;requested_email?:string};receipt_sent_at?:number;gift_origin_replaced_at?:number};
+export type Details={name?:string;contact?:{email?:string|null;phone?:string|null};billing_address?:OrderTaxLocationFullAddressInput;customer_billing_address?:OrderTaxLocationFullAddressInput;delivery_quote?:Quote;delivery_selection?:{delivery_selection_id?:string;[key:string]:unknown};pickup_preview?:PickupPreview;quote_basis?:{selection_id:string|null};quote_input?:{destination_address?:DeliveryAddressInput;buyer_location?:DeliveryBuyerLocationInput;pickup_location_id?:string};verification?:{customer_verification_id:string;status:string;purpose?:string;channel?:string;email?:string;phone_last_digits?:string;requested_email?:string};receipt_sent_at?:number;gift_origin_replaced_at?:number};
 /**
  * Saves the buyer's contact in the app's copy. A code step belongs to the email it was sent for, so a new email drops
  * it: the buyer is asked again for the new one, or pays without a code when it needs none.
@@ -43,17 +44,17 @@ const bodyHash=(body:unknown)=>createHash('sha256').update(JSON.stringify(body))
 export function pickupLocations(preview?:PickupPreview){
   return preview?.locations.map((location,index)=>({delivery_option_id:location.location_id,delivery_method_id:location.delivery_method_ids[0]!,name:location.name,type:'pickup',amount_money:null,delivery_choice_group_id:'pickup_locations',availability_status:'ready',display_position:index,distance_meters:location.distance_meters,pickup:{location:{location_id:location.location_id,name:location.name,address:location.address}}}));
 }
-type CheckoutSessionCreateInput=Parameters<Client['checkoutSessions']['create']>[0];
+type CheckoutSessionCreateInput=Parameters<Flint['checkoutSessions']['create']>[0];
 export class Checkouts {
-  client:Client;auth:Auth;store:Store;identity:IdentityStore;config:Config;sandboxId:string;carts:Carts;payments:PaymentEngine;
-  constructor(client:Client,auth:Auth,store:Store,identity:IdentityStore,config:Config,sandboxId:string,carts:Carts,payments:PaymentEngine){Object.assign(this,{client,auth,store,identity,config,sandboxId,carts,payments});this.client=client;this.auth=auth;this.store=store;this.identity=identity;this.config=config;this.sandboxId=sandboxId;this.carts=carts;this.payments=payments;}
+  client:Flint;auth:Auth;store:Store;identity:IdentityStore;config:Config;sandboxId:string;carts:Carts;payments:PaymentEngine;
+  constructor(client:Flint,auth:Auth,store:Store,identity:IdentityStore,config:Config,sandboxId:string,carts:Carts,payments:PaymentEngine){Object.assign(this,{client,auth,store,identity,config,sandboxId,carts,payments});this.client=client;this.auth=auth;this.store=store;this.identity=identity;this.config=config;this.sandboxId=sandboxId;this.carts=carts;this.payments=payments;}
   record(ref:string):CheckoutRecord{const row=this.store.get<CheckoutRecord>('SELECT * FROM checkouts WHERE checkout_ref=?',ref);if(!row)throw new LocalError('NOT_FOUND',404);return row;}
   owned(ref:string,session:Session,user?:User):CheckoutRecord{
     const row=this.record(ref);
     if(row.session_hash!==session.session_hash&&(!user||row.user_id!==user.user_id))throw new LocalError('NOT_FOUND',404);
     return row;
   }
-  details(record:CheckoutRecord):Details{return JSON.parse(record.details) as Details;}
+  details(record:CheckoutRecord):Details{return JSON.parse(record.details,restoreAmount) as Details;}
   saveDetails(record:CheckoutRecord,details:Details){this.store.run('UPDATE checkouts SET details=?,updated_at=? WHERE checkout_ref=?',JSON.stringify(details),Date.now(),record.checkout_ref);record.details=JSON.stringify(details);}
   notice(record:CheckoutRecord,key:string){
     this.store.transaction(()=>{const keys=JSON.parse(this.record(record.checkout_ref).flash) as string[];if(!keys.includes(key))keys.push(key);record.flash=JSON.stringify(keys);this.store.run('UPDATE checkouts SET flash=? WHERE checkout_ref=?',record.flash,record.checkout_ref);});
@@ -69,13 +70,11 @@ export class Checkouts {
   async action<T>(record:CheckoutRecord,kind:string,body:unknown,call:(key:string)=>Promise<T>,fixedKey?:string,classifyError?:(error:unknown)=>'challenge'|undefined,resource=`order:${record.order_id??record.checkout_ref}`):Promise<T>{
     const hash=bodyHash(body);
     let row=fixedKey?this.store.get<ActionRecord>('SELECT * FROM actions WHERE idempotency_key=?',fixedKey):this.store.get<ActionRecord>("SELECT * FROM actions WHERE resource=? AND kind=? AND status IN ('pending','unknown')",resource,kind);
-    if(row&&row.body_hash!==hash)throw new LocalError('ACTION_RECONCILIATION_REQUIRED',409);
+    if(row&&row.body_hash!==hash&&(!row.body||bodyHash(JSON.parse(row.body,restoreAmount))!==hash))throw new LocalError('ACTION_RECONCILIATION_REQUIRED',409);
     if(!row){const key=fixedKey??`${kind}-${record.checkout_ref}-${randomReference('')}`;this.store.run('INSERT INTO actions(action_id,resource,kind,idempotency_key,body,body_hash,created_at) VALUES(?,?,?,?,?,?,?)',key,resource,kind,key,JSON.stringify(body),hash,Date.now());row=this.store.get<ActionRecord>('SELECT * FROM actions WHERE action_id=?',key)!;}
     try{const response=await call(row.idempotency_key);this.store.run("UPDATE actions SET status='succeeded' WHERE action_id=?",row.action_id);return response;}
     catch(error){
-      // Flint returns this before confirming the code, and keeps the verification open for another try.
-      const verificationRejected=kind==='checkout_verification_confirm'&&error instanceof SdkError&&error instanceof errors.ServerError&&error.outcome==='response'&&error.status===503&&condition(error,'verification')==='CUSTOMER_VERIFICATION_UNAVAILABLE';
-      const uncertain=!verificationRejected&&(error instanceof SdkError?error.outcome!=='not_sent'&&(unknownOutcome(error)||error.outcome!=='response'||[401,403].includes(error.status??0)):!(error instanceof LocalError));
+      const uncertain=unknownOutcome(error)||error instanceof FlintError&&[401,403].includes(error.status??0);
       this.store.run('UPDATE actions SET status=? WHERE action_id=?',classifyError?.(error)??(uncertain?'unknown':'rejected'),row.action_id);throw error;
     }
   }
@@ -258,7 +257,7 @@ export class Checkouts {
   pendingInput<T>(ref:string,kind:string):T|undefined{
     const record=this.record(ref);
     const pending=this.store.get<ActionRecord>("SELECT * FROM actions WHERE resource=? AND kind=? AND status IN ('pending','unknown')",`order:${record.order_id}`,kind);
-    return pending?.body?(JSON.parse(pending.body) as {input:T}).input:undefined;
+    return pending?.body?(JSON.parse(pending.body,restoreAmount) as {input:T}).input:undefined;
   }
   /** `body` may be built under the order lock from current details and the unresolved journal input, so a replay reuses the journaled request instead of rebuilding it. */
   async mutate<T>(ref:string,kind:string,input:unknown,call:(record:CheckoutRecord,key:string,context:MutationContext)=>Promise<T>):Promise<T>{
@@ -271,7 +270,7 @@ export class Checkouts {
       const order=await this.payments.read(record);
       if(attemptOpen(order.active_payment_attempt))throw new LocalError('PAYMENT_ATTEMPT_IN_PROGRESS',409);
       const details=this.details(record);
-      const saved=pending?.body?JSON.parse(pending.body) as {input:unknown;context:MutationContext}:undefined;
+      const saved=pending?.body?JSON.parse(pending.body,restoreAmount) as {input:unknown;context:MutationContext}:undefined;
       const body=typeof input==='function'?(input as (details:Details,saved?:{input:unknown})=>unknown)(details,saved):input;
       if(saved&&JSON.stringify(saved.input)!==JSON.stringify(body))throw new LocalError('ACTION_RECONCILIATION_REQUIRED',409);
       const context=saved?.context??{order_version:order.version,delivery_selection_id:details.delivery_selection?.delivery_selection_id??null,delivery_quote_id:details.delivery_quote?.delivery_quote_id,customer_verification_id:details.verification?.customer_verification_id};
@@ -315,7 +314,7 @@ export class Checkouts {
       if(pending&&pending.kind!=='gift')throw new LocalError('ACTION_RECONCILIATION_REQUIRED',409);
       const order=await this.payments.read(record);if(attemptOpen(order.active_payment_attempt))throw new LocalError('PAYMENT_ATTEMPT_IN_PROGRESS',409);
       const input={code_hash:createHash('sha256').update(giftCardCode).digest('hex')},details=this.details(record);
-      const saved=pending?.body?JSON.parse(pending.body) as {input:{code_hash:string};context:MutationContext}:undefined;
+      const saved=pending?.body?JSON.parse(pending.body,restoreAmount) as {input:{code_hash:string};context:MutationContext}:undefined;
       if(saved&&saved.input.code_hash!==input.code_hash)throw new LocalError('ACTION_RECONCILIATION_REQUIRED',409);
       const context=saved?.context??{order_version:order.version,delivery_selection_id:details.delivery_selection?.delivery_selection_id??null,delivery_quote_id:details.delivery_quote?.delivery_quote_id,customer_verification_id:details.verification?.customer_verification_id};
       if(!context.order_version)throw new LocalError('ORDER_CHANGED_REFRESH_REQUIRED',409);

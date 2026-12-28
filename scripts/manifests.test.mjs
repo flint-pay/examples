@@ -14,7 +14,7 @@ function fixture(id = 'headless/storefront', kind = 'example') {
     schema_version: 1, kind, id, area: 'headless', title: 'Headless example', summary: 'An embedded checkout example.',
     language: 'typescript', runtime: { node: '>=24' }, status: 'beta', status_note: 'Uses the beta SDK.',
     guides: [{ title: 'Checkout', url: 'https://developers.withflintpay.com/docs/guides/headless-checkout' }],
-    requires: { flint_sdk: { package: '@flintpay/node', version: '3.0.0-beta.20261007031000' },
+    requires: { flint_sdk: { package: '@flintpay/sdk', version: '3.0.0-beta.20261007031000' },
       stripe_js: true, stripe_test_mode: true, sandbox: 'dedicated', second_sandbox: false,
       customer_account_mode: 'any', webhooks: 'optional', inbox: 'optional', capabilities: [], sandbox_setup: [] },
     commands: { install: 'npm ci', setup: 'npm run setup', dev: 'npm run dev', check: 'npm run check', test: 'npm test',
@@ -25,7 +25,7 @@ function fixture(id = 'headless/storefront', kind = 'example') {
   };
 }
 
-const packageFixture = () => ({ dependencies: { '@flintpay/node': '3.0.0-beta.20261007031000' },
+const packageFixture = () => ({ dependencies: { '@flintpay/sdk': '3.0.0-beta.20261007031000' },
   scripts: { check: 'tsc --noEmit', test: 'node --test', 'test:integration': 'node --test', 'test:browser': 'playwright test', e2e: 'playwright test' } });
 
 function exampleFiles(root, id, kind = 'example') {
@@ -68,13 +68,13 @@ test('accepts an @flintpay/js pin that matches the package and rejects other pac
   assert.doesNotThrow(() => validateManifest(manifest, manifest.id, { ...packageFixture(), dependencies: { '@flintpay/js': '^0.1.0-beta.2' } }, 'FLINT_API_KEY=\n'));
   assert.throws(() => validateManifest(manifest, manifest.id, packageFixture(), 'FLINT_API_KEY=\n'), /exact manifest pin/);
   manifest.requires.flint_sdk = { package: 'stripe', version: '1.0.0' };
-  assert.throws(() => validateManifest(manifest, manifest.id, packageFixture(), 'FLINT_API_KEY=\n'), /@flintpay\/node or @flintpay\/js/);
+  assert.throws(() => validateManifest(manifest, manifest.id, packageFixture(), 'FLINT_API_KEY=\n'), /@flintpay\/sdk or @flintpay\/js/);
 });
 
 test('rejects SDK drift, unlisted environment names, private guides and shared runtime dependencies', () => {
   const manifest = fixture();
   const packageJson = packageFixture();
-  packageJson.dependencies['@flintpay/node'] = '^3.0.0';
+  packageJson.dependencies['@flintpay/sdk'] = '^3.0.0';
   assert.throws(() => validateManifest(manifest, manifest.id, packageJson, 'FLINT_API_KEY=\n'), /exact manifest pin/);
   assert.throws(() => validateManifest(manifest, manifest.id, packageFixture(), ''), /environment name/);
   manifest.guides[0].url = 'https://developers.withflintpay.com/private?token=private';

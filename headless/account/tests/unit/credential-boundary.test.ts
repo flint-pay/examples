@@ -29,7 +29,7 @@ export function credentialViolations(text: string, file: string): string[] {
     return found;
   };
   walk(source, node => {
-    if (ts.isPropertyAssignment(node) && file !== 'flint/auth.ts' && ['apiKey', 'customerToken', 'checkoutToken', 'CheckoutSessionIDHeader', 'CheckoutSessionSecretHeader', 'X-Checkout-Session-ID', 'X-Checkout-Session-Secret'].includes(node.name.getText(source).replace(/^['"]|['"]$/g, ''))) failures.push('CREDENTIAL_BUILDER_OUTSIDE_AUTH');
+    if (ts.isPropertyAssignment(node) && node.initializer.kind !== ts.SyntaxKind.NullKeyword && file !== 'flint/auth.ts' && ['apiKey', 'token', 'CheckoutSessionIDHeader', 'CheckoutSessionSecretHeader', 'X-Checkout-Session-ID', 'X-Checkout-Session-Secret'].includes(node.name.getText(source).replace(/^['"]|['"]$/g, ''))) failures.push('CREDENTIAL_BUILDER_OUTSIDE_AUTH');
     if (!ts.isCallExpression(node) || !node.arguments.some(arg => hasMerchant(arg))) return;
     const match = /(?:^|\.)client\.(\w+)\.(\w+)$/.exec(node.expression.getText(source));
     if (!match) return;
@@ -50,7 +50,7 @@ test('buyer reads and merchant configuration outside startup are refused', () =>
     ['app.ts', 'client.settings.get(undefined, auth.merchant())'],
     ['flint/other.ts', 'client.customers.list({}, auth.merchant())'],
     ['flint/preflight.ts', 'function buyerHandler(){client.settings.get(undefined, auth.merchant())}'],
-    ['app.ts', 'const options={customerToken:value}'],
+    ['app.ts', 'const options={token:value}'],
   ]) assert.ok(credentialViolations(text, file).length, file);
   assert.deepEqual(credentialViolations('export async function preflight(){client.settings.get(undefined, auth.merchant())}', 'flint/preflight.ts'), []);
 });

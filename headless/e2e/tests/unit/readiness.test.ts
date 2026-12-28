@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { unresolvedSuitePrerequisites, prerequisites,giftChallengeSdkReady,giftChallengeReadiness, inventoryReadiness } from '../../support/readiness.ts';
 import { atPath, type Fixtures } from '../../support/fixtures.ts';
-import type { Config } from '../../support/config.ts';
+import { SDK_VERSION, type Config } from '../../support/config.ts';
 import manifest from '../../fixtures/manifest.example.json' with { type: 'json' };
 import { rows } from '../../scenarios/registry.ts';
 import { Results } from '../../support/results.ts';
@@ -49,19 +49,13 @@ test('fixture checks fail pending roots without counting unexecuted or blocked c
 
 });
 
-const candidate='3.0.0-beta.20261008013000';
-const evidence=()=>Array.from({length:3},()=>({pin:candidate,installed:candidate,resolved:`https://registry.npmjs.org/@flintpay/node/-/node-${candidate}.tgz`}));
+const candidate=SDK_VERSION;
+const evidence=()=>Array.from({length:3},()=>({pin:candidate,installed:candidate,resolved:`https://registry.npmjs.org/@flintpay/sdk/-/sdk-${candidate}.tgz`}));
 test('gift SDK readiness requires three matching published and installed registry packages',()=>{
   assert.equal(giftChallengeSdkReady(evidence()),true);
-  for(const field of ['pin','installed','resolved'] as const){const values=evidence();values[1]![field]=field==='resolved'?'file:/tmp/candidate.tgz':'3.0.0-beta.20261007031000';assert.equal(giftChallengeSdkReady(values),false);}
+  for(const field of ['pin','installed','resolved'] as const){const values=evidence();values[1]![field]=field==='resolved'?'file:/tmp/candidate.tgz':'1.0.0';assert.equal(giftChallengeSdkReady(values),false);}
   assert.equal(giftChallengeSdkReady(evidence().slice(1)),false);
-  const stable=(version:string)=>evidence().map(item=>({...item,pin:version,installed:version,resolved:`https://registry.npmjs.org/@flintpay/node/-/node-${version}.tgz`}));
-  assert.equal(giftChallengeSdkReady(stable('8.0.0-beta.3')),true);
-  assert.equal(giftChallengeSdkReady(stable('8.0.0-beta.19')),true);
-  assert.equal(giftChallengeSdkReady(stable('9.0.0-beta.2')),true);
-  assert.equal(giftChallengeSdkReady(stable('8.0.0-beta.2')),false);
-  assert.equal(giftChallengeSdkReady(stable('2.9.0')),false);
-  assert.equal(giftChallengeSdkReady(evidence().map(item=>({...item,pin:'3.0.0-beta.20261007031000',installed:'3.0.0-beta.20261007031000'}))),false);
+  assert.equal(giftChallengeSdkReady(evidence().map(item=>({...item,pin:'1.0.0',installed:'1.0.0'}))),false);
 });
 
 test('public gift readiness stays pending until both registry pins and staging release attestation hold',()=>{

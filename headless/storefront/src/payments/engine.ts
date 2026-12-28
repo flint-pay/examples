@@ -1,17 +1,17 @@
-import type {Client,ExpandedPaymentIntentSummary,MoneyValue,Order,OrderPaymentAttempt,PayOrderRequestInput,PaymentSourceCredentialInput,OrderGiftCardAllocationAcceptanceInput} from '@flintpay/node';
-import {SdkError,errors} from '@flintpay/node';
+import type {Flint,ExpandedPaymentIntentSummary,Money,Order,OrderPaymentAttempt,PayOrderRequest,PaymentSourceCredential,OrderGiftCardAllocationAcceptance} from '@flintpay/sdk';
+import {FlintError} from '@flintpay/sdk';
 import {createHash} from 'node:crypto';
 import type {Auth} from '../flint/auth.ts';
-import {LocalError,condition,unknownOutcome,sessionEnded} from '../flint/errors.ts';
+import {errorDetails,LocalError,condition,unknownOutcome,sessionEnded} from '../flint/errors.ts';
 import {Store} from '../store/db.ts';
 import type {CheckoutRecord,ActionRecord} from '../store/db.ts';
-import {moneyEqual} from '../security/money.ts';
+import {moneyEqual,restoreAmount} from '../security/money.ts';
 import {nextStep,attemptOpen} from './next-step.ts';
 
 const TOTAL_CHANGED_CODES=['VERSION_CONFLICT','CONCURRENT_MODIFICATION','LIMIT_EXCEEDED'];
 export type Credential={kind:'confirmation_token'|'payment_method_token'|'saved_payment_method';value:string};
 export type CollectionKind='processor'|'settlement'|'setup'|'unavailable';
-export type PayInput={credential?:Credential;approved_outstanding_money:MoneyValue;approved_order_version?:number;approved_gift_card_money?:MoneyValue;approved_collection_kind:CollectionKind;buyer_contact?:{email:string;phone?:string};save_payment_method?:boolean;save_payment_method_phone?:string};
+export type PayInput={credential?:Credential;approved_outstanding_money:Money;approved_order_version?:number;approved_gift_card_money?:Money;approved_collection_kind:CollectionKind;buyer_contact?:{email:string;phone?:string};save_payment_method?:boolean;save_payment_method_phone?:string};
 // The checkout read lists intent IDs. The public payment-intent read identifies
 // the selected option; project only its ID, status and option into the buyer state.
 export type PaymentSourceRow=Pick<ExpandedPaymentIntentSummary,'payment_intent_id'|'status'>&{payment_source?:{type:string}};
@@ -19,8 +19,8 @@ export type SourcedOrder=Omit<Order,'payment_intents'>&{payment_intents?:Payment
 export type PaymentResult={order:SourcedOrder;attempt?:OrderPaymentAttempt;unknown:boolean;totalChanged?:boolean};
 
 export function collectionKind(order:SourcedOrder,kind:CheckoutRecord['kind']):CollectionKind{
-  if(kind==='subscription'&&BigInt(order.settlement_amounts.outstanding_money.amount)===0n)return order.setup_collection?.stripe?'setup':'unavailable';
-  if(kind==='order'&&(BigInt(order.settlement_amounts.outstanding_money.amount)===0n||order.gift_cards?.length&&order.gift_card_estimate?.can_pay&&BigInt(order.gift_card_estimate.processor_money.amount)===0n))return 'settlement';
+  if(kind==='subscription'&&order.settlement_amounts.outstanding_money.amount===0)return order.setup_collection?.stripe?'setup':'unavailable';
+  if(kind==='order'&&(order.settlement_amounts.outstanding_money.amount===0||order.gift_cards?.length&&order.gift_card_estimate?.can_pay&&order.gift_card_estimate.processor_money.amount===0))return 'settlement';
   return order.payment_collection?.stripe?'processor':'unavailable';
 }
 export function approvalMatches(order:Order,kind:CheckoutRecord['kind'],input:PayInput):boolean{
@@ -29,7 +29,7 @@ export function approvalMatches(order:Order,kind:CheckoutRecord['kind'],input:Pa
   return true;
 }
 
-export function acceptedAllocation(order:Order):OrderGiftCardAllocationAcceptanceInput|undefined {
+export function acceptedAllocation(order:Order):OrderGiftCardAllocationAcceptance|undefined {
   const estimate=order.gift_card_estimate;
   if(!order.gift_cards?.length)return undefined;
   if(!estimate?.can_pay||estimate.gift_card_money.currency!=='USD'||estimate.processor_money.currency!=='USD'||estimate.gift_cards.some(card=>card.amount_money.currency!=='USD'))throw new LocalError('GIFT_CARD_ALLOCATION_CHANGED',409);
@@ -49,13 +49,13 @@ export function resolvesJob(job:ActionRecord,order:SourcedOrder,attempt:OrderPay
 // a read of the holding attempt can complete this journal entry.
 function stripeFallbackRequired(job:ActionRecord):boolean{
   if(!job.body)return false;
-  const body=JSON.parse(job.body) as {stripe_fallback?:PayOrderRequestInput;client_action_type?:string};
+  const body=JSON.parse(job.body) as {stripe_fallback?:PayOrderRequest;client_action_type?:string};
   return !!body.stripe_fallback||body.client_action_type==='stripe';
 }
 
 export class PaymentEngine {
-  client:Client;auth:Auth;store:Store;
-  constructor(client:Client,auth:Auth,store:Store){this.client=client;this.auth=auth;this.store=store;}
+  client:Flint;auth:Auth;store:Store;
+  constructor(client:Flint,auth:Auth,store:Store){this.client=client;this.auth=auth;this.store=store;}
   record(ref:string):CheckoutRecord{const record=this.store.get<CheckoutRecord>('SELECT * FROM checkouts WHERE checkout_ref=?',ref);if(!record?.order_id)throw new LocalError('NOT_FOUND',404);return record;}
   resource(record:CheckoutRecord):string{return `order:${record.order_id}`;}
   async read(record:CheckoutRecord):Promise<Order>{
@@ -83,7 +83,7 @@ export class PaymentEngine {
     }
   }
   unresolved(record:CheckoutRecord):ActionRecord|undefined{return this.store.get<ActionRecord>("SELECT * FROM actions WHERE resource=? AND kind IN ('pay','resume','cancel') AND status IN ('pending','unknown')",this.resource(record));}
-  job(record:CheckoutRecord,kind:'pay'|'resume'|'cancel',body:PayOrderRequestInput|{cancellation_reason:'abandoned'},fixedKey?:string):ActionRecord {
+  job(record:CheckoutRecord,kind:'pay'|'resume'|'cancel',body:PayOrderRequest|{cancellation_reason:'abandoned'},fixedKey?:string):ActionRecord {
     return this.store.transaction(()=>{
       const pending=this.unresolved(record);if(pending)return pending;
       const json=JSON.stringify(body);const hash=createHash('sha256').update(json).digest('hex');
@@ -120,10 +120,10 @@ export class PaymentEngine {
     if(!job.body)throw new LocalError('UNKNOWN_PAYMENT_OUTCOME',409);
     for(let retry=0;retry<4;retry++){
       assertOwnership();
-      const saved=JSON.parse(job.body!) as {stripe_fallback?:PayOrderRequestInput};
+      const saved=JSON.parse(job.body!,restoreAmount) as {stripe_fallback?:PayOrderRequest};
       if(saved.stripe_fallback){
         const order=await this.read(record),attempt=await this.attempt(record,order);
-        const body:PayOrderRequestInput=attemptOpen(attempt)
+        const body:PayOrderRequest=attemptOpen(attempt)
           ?{action:'resume',order_payment_attempt_id:attempt!.order_payment_attempt_id,client_action_type:'stripe'}
           :{...saved.stripe_fallback,client_action_type:'stripe'};
         assertOwnership();
@@ -133,13 +133,17 @@ export class PaymentEngine {
       }
       try{
         const response=job.kind==='cancel'
-          ? await this.client.orders.cancelPaymentAttempt(record.order_id!,job.attempt_id!,JSON.parse(job.body!) as {cancellation_reason:'abandoned'},this.auth.checkout(record,job.idempotency_key))
-          : await this.client.orders.pay(record.order_id!,JSON.parse(job.body!) as PayOrderRequestInput,this.auth.checkout(record,job.idempotency_key));
+          ? await this.client.orders.cancelPaymentAttempt(record.order_id!,job.attempt_id!,JSON.parse(job.body!,restoreAmount) as {cancellation_reason:'abandoned'},this.auth.checkout(record,job.idempotency_key))
+          : await this.client.orders.pay(record.order_id!,JSON.parse(job.body!,restoreAmount) as PayOrderRequest,this.auth.checkout(record,job.idempotency_key));
+        if(response?.order?.order_id!==record.order_id){
+          this.store.run("UPDATE actions SET status='unknown' WHERE action_id=?",job.action_id);
+          break;
+        }
         this.complete(job,response.order_payment_attempt);this.remember(record,response.order_payment_attempt);
         return {order:response.order,attempt:response.order_payment_attempt,unknown:false};
       }catch(error){
-        if(job.kind!=='cancel'&&error instanceof errors.ApiError&&error.code==='ACTION_NOT_ALLOWED'&&error.details.some(detail=>detail&&typeof detail==='object'&&'reason'in detail&&detail.reason==='provider_action_unsupported')){
-          const original=JSON.parse(job.body!) as PayOrderRequestInput;
+        if(job.kind!=='cancel'&&error instanceof FlintError&&error.outcome==='not_applied'&&error.code==='ACTION_NOT_ALLOWED'&&errorDetails(error).some(detail=>detail?.reason==='provider_action_unsupported')){
+          const original=JSON.parse(job.body!,restoreAmount) as PayOrderRequest;
           if(original.client_action_type==='stripe'){
             // Stripe was the final fallback. A definite refusal must not be retried by every status read.
             this.store.run("UPDATE actions SET status='rejected',body=NULL WHERE action_id=?",job.action_id);
@@ -154,12 +158,13 @@ export class PaymentEngine {
           continue;
         }
         if(!unknownOutcome(error)){
-          if(error instanceof SdkError&&(error.outcome!=='response'||[401,403].includes(error.status??0))){this.store.run("UPDATE actions SET status='unknown' WHERE action_id=?",job.action_id);return this.reconcile(record);}
+          if(error instanceof FlintError&&[401,403].includes(error.status??0)){this.store.run("UPDATE actions SET status='unknown' WHERE action_id=?",job.action_id);return this.reconcile(record);}
           this.store.run("UPDATE actions SET status='rejected',body=NULL WHERE action_id=?",job.action_id);
           if(['ORDER_PAYMENT_ATTEMPT_ACTIVE','PAYMENT_ATTEMPT_STILL_PROCESSING','PAYMENT_ATTEMPT_NOT_RESUMABLE'].includes(String(condition(error,'payment'))))return this.reconcile(record);
           throw error;
         }
         this.store.run("UPDATE actions SET status='unknown' WHERE action_id=?",job.action_id);
+        if(error instanceof FlintError&&error.retry!=='same_request')break;
         if(retry<3)await new Promise(resolve=>setTimeout(resolve,[500,1000,2000][retry]));
       }
     }
@@ -189,13 +194,13 @@ export class PaymentEngine {
       if(collectionKind(order,record.kind)==='unavailable')throw new LocalError('PAYMENTS_UNAVAILABLE',503);
       const allocation=acceptedAllocation(order);
       const processorAmount=allocation?.processor_money.amount??order.settlement_amounts.outstanding_money.amount;
-      let body:PayOrderRequestInput;
-      if(record.kind==='subscription'&&BigInt(order.settlement_amounts.outstanding_money.amount)===0n){
+      let body:PayOrderRequest;
+      if(record.kind==='subscription'&&order.settlement_amounts.outstanding_money.amount===0){
         if(input.credential?.kind!=='payment_method_token')throw new LocalError('SETUP_PAYMENT_SOURCE_REQUIRED');
         body={action:'setup',client_action_type:'url',setup_payment_source:{credential_type:'stripe_payment_method',stripe:{payment_method:input.credential.value}},expected_outstanding_money:input.approved_outstanding_money,buyer_contact:input.buyer_contact};
       }else{
-        let source: PaymentSourceCredentialInput|undefined;
-        if(BigInt(processorAmount)>0n){
+        let source: PaymentSourceCredential|undefined;
+        if(processorAmount>0){
           if(!input.credential)throw new LocalError('PAYMENT_SOURCE_REQUIRED');
           if(input.credential.kind==='saved_payment_method'){
             const methods=await this.client.paymentMethods.list({status:['active']},this.auth.checkout(record));
@@ -216,12 +221,12 @@ export class PaymentEngine {
       try{return await this.execute(record,job,assertOwnership);}
       catch(error){
         // A stale order version, a stale gift card allocation (VERSION_CONFLICT), a lost write race (CONCURRENT_MODIFICATION) and gift card value that cannot cover the payment (LIMIT_EXCEEDED) all send the buyer back to review the total.
-        if(error instanceof SdkError&&TOTAL_CHANGED_CODES.includes(error.code??''))return {order:await this.read(record),unknown:false,totalChanged:true};
+        if(error instanceof FlintError&&TOTAL_CHANGED_CODES.includes(error.code??''))return {order:await this.read(record),unknown:false,totalChanged:true};
         if(condition(error,'payment')!=='PAYMENT_LEG_SELECTION_REQUIRED'||body.action!=='pay'||!body.payment_source)throw error;
         const fresh=await this.read(record);const selectable=fresh.payment_collection?.stripe?.elements?.selectable_payment_intents;
         if(!approvalMatches(fresh,record.kind,input))return {order:fresh,unknown:false,totalChanged:true};
         if(selectable?.length!==1)throw new LocalError('PAYMENT_LEG_SELECTION_REQUIRED',409);
-        const retryBody:PayOrderRequestInput={...body,action:'confirm_payment_intents',payment_intents:[{payment_intent_id:selectable[0]!.payment_intent_id,payment_source:body.payment_source}]};
+        const retryBody:PayOrderRequest={...body,action:'confirm_payment_intents',payment_intents:[{payment_intent_id:selectable[0]!.payment_intent_id,payment_source:body.payment_source}]};
         delete (retryBody as unknown as {payment_source?:unknown}).payment_source;
         return this.execute(record,this.job(record,'pay',retryBody),assertOwnership);
       }
@@ -235,7 +240,7 @@ export class PaymentEngine {
       const current=await this.reconcile(record);
       if(!current.attempt?.is_resumable)return current;
       record.last_attempt_id=current.attempt.order_payment_attempt_id;
-      const body:PayOrderRequestInput={action:'resume',order_payment_attempt_id:current.attempt.order_payment_attempt_id};
+      const body:PayOrderRequest={action:'resume',order_payment_attempt_id:current.attempt.order_payment_attempt_id};
       const fixed=fromReturn?`resume-return-${current.attempt.order_payment_attempt_id}-${current.attempt.pending_actions?.map(action=>action.pending_action_id).join('.')??'none'}`:undefined;
       return this.execute(record,this.job(record,'resume',body,fixed),assertOwnership);
     });
