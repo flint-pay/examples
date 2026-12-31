@@ -78,8 +78,8 @@ Pick a path outside the repository so the database is not committed. A buyer who
 
 ## Guides
 
-- [Build your own checkout](https://developers.withflintpay.com/docs/guides/headless-checkout)
-- [Build a headless storefront](https://developers.withflintpay.com/docs/guides/headless-storefront)
-- [Securing a headless checkout](https://developers.withflintpay.com/docs/guides/headless-checkout-security)
-- [Build your own customer account](https://developers.withflintpay.com/docs/guides/headless-customer-accounts)
-- [Customer sessions](https://developers.withflintpay.com/docs/guides/customer-sessions)
+- [Build your own checkout](https://developers.withflintpay.com/docs/guides/headless-checkout?ref=github-examples)
+- [Build a headless storefront](https://developers.withflintpay.com/docs/guides/headless-storefront?ref=github-examples)
+- [Securing a headless checkout](https://developers.withflintpay.com/docs/guides/headless-checkout-security?ref=github-examples)
+- [Build your own customer account](https://developers.withflintpay.com/docs/guides/headless-customer-accounts?ref=github-examples)
+- [Customer sessions](https://developers.withflintpay.com/docs/guides/customer-sessions?ref=github-examples)

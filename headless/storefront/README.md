@@ -158,7 +158,7 @@ This is starter code. Before you take real payments:
 
 ## Guides
 
-- [Build your own checkout](https://developers.withflintpay.com/docs/guides/headless-checkout)
-- [Securing a headless checkout](https://developers.withflintpay.com/docs/guides/headless-checkout-security)
-- [Declines and payment attempts](https://developers.withflintpay.com/docs/guides/declines-and-payment-attempts)
-- [Build a headless storefront](https://developers.withflintpay.com/docs/guides/headless-storefront)
+- [Build your own checkout](https://developers.withflintpay.com/docs/guides/headless-checkout?ref=github-examples)
+- [Securing a headless checkout](https://developers.withflintpay.com/docs/guides/headless-checkout-security?ref=github-examples)
+- [Declines and payment attempts](https://developers.withflintpay.com/docs/guides/declines-and-payment-attempts?ref=github-examples)
+- [Build a headless storefront](https://developers.withflintpay.com/docs/guides/headless-storefront?ref=github-examples)
