@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { withRef } from './links.mjs';
 import { discoverExamples } from './validate-manifests.mjs';
 
 const start = '<!-- examples:index:start -->';
@@ -12,7 +13,7 @@ export function renderIndex(manifests) {
     '| Example | What it shows | Guides | Run | Status |',
     '| --- | --- | --- | --- | --- |',
     ...items.map((manifest) => {
-      const guides = manifest.guides.map((guide) => `[${escapeText(guide.title)}](${guide.url})`).join('<br>');
+      const guides = manifest.guides.map((guide) => `[${escapeText(guide.title)}](${withRef(guide.url)})`).join('<br>');
       const command = manifest.kind === 'e2e' ? `cd ${manifest.id} && npm ci && npm run e2e` :
         `cd ${manifest.id} && npm ci && npm run dev`;
       return `| [${escapeText(manifest.title)}](${manifest.id}/) | ${escapeText(manifest.summary)} | ${guides} | \`${command}\` | ${escapeText(manifest.status)} |`;

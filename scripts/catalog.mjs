@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { withRef } from './links.mjs';
 
 export const catalog = JSON.parse(readFileSync(new URL('../catalog.json', import.meta.url)));
 const sections = [
@@ -15,9 +16,9 @@ export function render(items) {
     '',
     'Choose the project that fits your store. Each link opens a standalone repository with source code, setup steps and tests.',
     '',
-    '[Try the coffee shop in test mode](https://flint.show/) · [Create a Flint sandbox](https://app.withflintpay.com/sign-up?ref=github-examples) · [Read the docs](https://developers.withflintpay.com/)',
+    '[Try the coffee shop in test mode](https://flint.show/) · [Create a Flint sandbox](https://app.withflintpay.com/sign-up?ref=github-examples) · [Read the docs](https://developers.withflintpay.com/?ref=github-examples)',
     '',
-    'If you already use Stripe, you can [connect an eligible account](https://developers.withflintpay.com/docs/guides/own-stripe-account) before your first live Flint payment. You keep your Stripe balance and payouts. [Flint fees](https://withflintpay.com/pricing) apply in addition to Stripe fees.',
+    'If you already use Stripe, you can [connect an eligible account](https://developers.withflintpay.com/docs/guides/own-stripe-account?ref=github-examples) before your first live Flint payment. You keep your Stripe balance and payouts. [Flint fees](https://withflintpay.com/pricing?ref=github-examples) apply in addition to Stripe fees.',
   ];
   const remaining = new Map(items.map(item => [item.repo, item]));
   if (remaining.size !== items.length) throw new Error('Duplicate repository');
@@ -26,7 +27,7 @@ export function render(items) {
     for (const repo of repos) {
       const { title, task, guide } = remaining.get(repo);
       const href = 'https://github.com/flint-pay/' + repo;
-      lines.push(`| [![${title}](previews/${repo}.png)](${href}) | **[${title}](${href})**<br>${task}<br>[View setup and code](${href}) · [Read the guide](https://developers.withflintpay.com/docs/guides/${guide}) |`);
+      lines.push(`| [![${title}](previews/${repo}.png)](${href}) | **[${title}](${href})**<br>${task}<br>[View setup and code](${href}) · [Read the guide](${withRef('https://developers.withflintpay.com/docs/guides/' + guide)}) |`);
       remaining.delete(repo);
     }
   }

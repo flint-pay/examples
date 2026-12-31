@@ -2,7 +2,7 @@
 
 Choose the prompt for your coding tool. Each one asks for the same small change. Buyers can see your available products, open product pages and use a shared cart hosted by Flint Pay. Your current Stripe links stay in place while you test.
 
-1. [Create a Flint sandbox](https://app.withflintpay.com/sign-up?ref=github-examples-prompts) and [set up a shop](https://developers.withflintpay.com/docs/guides/shops#create-a-shop-in-the-dashboard) in USD with two products. Give one product a stock limit.
+1. [Create a Flint sandbox](https://app.withflintpay.com/sign-up?ref=github-examples-prompts) and [set up a shop](https://developers.withflintpay.com/docs/guides/shops?ref=github-examples-prompts#create-a-shop-in-the-dashboard) in USD with two products. Give one product a stock limit.
 2. Open your site’s code in your editor. Replace `shop_replace_me` in one prompt below with the public ID of your sandbox shop. Never paste an API key or a checkout link into the prompt.
 3. Review the changes locally. Check that a sold-out product has no purchase link, an empty catalog has a message and a network error offers a retry. Follow **View cart** and confirm the destination is your test shop before testing an order.
 

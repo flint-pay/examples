@@ -44,7 +44,7 @@ For production, `npm run build && npm start`. Serve it over HTTPS and see [Befor
 
 ## Loyalty
 
-Setup creates Bean Club, a loyalty program whose points are called beans: 1 bean for each $1 of goods on a paid order, 250 beans for joining, and two rewards, $5 off for 250 beans and $10 off for 450. Customers join on their first paid order, so a first order earns enough for $5 off the next one. Flint runs the program: it posts points after payment, holds them while a payment is in progress, and takes them back after a refund. See [Loyalty points and rewards](https://developers.withflintpay.com/docs/guides/loyalty).
+Setup creates Bean Club, a loyalty program whose points are called beans: 1 bean for each $1 of goods on a paid order, 250 beans for joining, and two rewards, $5 off for 250 beans and $10 off for 450. Customers join on their first paid order, so a first order earns enough for $5 off the next one. Flint runs the program: it posts points after payment, holds them while a payment is in progress, and takes them back after a refund. See [Loyalty points and rewards](https://developers.withflintpay.com/docs/guides/loyalty?ref=github-examples).
 
 | Where | What the buyer sees |
 | --- | --- |
@@ -83,7 +83,7 @@ Rate limits use the address the nearest proxy appends to `X-Forwarded-For`. Behi
 
 The loyalty journeys need an active program, such as the one setup creates. SF-30 checks what a guest sees. SF-31 pays a first order as a new buyer, confirms the email with a code on the second and applies $5 off, checks that a cart edit takes the reward off, then confirms again, applies it again, and pays; it runs only when you set `STOREFRONT_LOYALTY_EMAIL` to an address in an inbox you control with `{run}` where each run's unique part goes, and `STOREFRONT_CODE_COMMAND` to a shell command that prints the code emailed to `$EMAIL` after `$SINCE`.
 
-The other browser journeys are the Hono example's staging acceptance specs, with the same steps and assertions: browsing and the cart, card payments, declines, 3D Secure, an interrupted payment, a lost pay response, a double click on Pay, pickup with a tip, discounts, and subscriptions with and without a trial. Set `STOREFRONT_BUYER_EMAIL` to an inbox you control if you want to read the emails they cause. The subscription signups use a new `@example.com` address each run, because signing up with an existing customer's email asks for an emailed code first; a separate spec checks that code step. Flint's [card-testing limits](https://developers.withflintpay.com/docs/guides/risk-controls#card-testing) allow 3 unsuccessful payments per card per hour, so the decline and 3D Secure journeys pass about three runs an hour; after that, pay returns `429` until the hour passes. Playwright needs a browser: `npx playwright install chromium`.
+The other browser journeys are the Hono example's staging acceptance specs, with the same steps and assertions: browsing and the cart, card payments, declines, 3D Secure, an interrupted payment, a lost pay response, a double click on Pay, pickup with a tip, discounts, and subscriptions with and without a trial. Set `STOREFRONT_BUYER_EMAIL` to an inbox you control if you want to read the emails they cause. The subscription signups use a new `@example.com` address each run, because signing up with an existing customer's email asks for an emailed code first; a separate spec checks that code step. Flint's [card-testing limits](https://developers.withflintpay.com/docs/guides/risk-controls?ref=github-examples#card-testing) allow 3 unsuccessful payments per card per hour, so the decline and 3D Secure journeys pass about three runs an hour; after that, pay returns `429` until the hour passes. Playwright needs a browser: `npx playwright install chromium`.
 
 ## Test cards
 
@@ -110,7 +110,7 @@ The [Hono example's limitations](../storefront/README.md#limitations) apply here
 
 ## Guides
 
-- [Build your own checkout](https://developers.withflintpay.com/docs/guides/headless-checkout)
-- [Securing a headless checkout](https://developers.withflintpay.com/docs/guides/headless-checkout-security)
-- [Declines and payment attempts](https://developers.withflintpay.com/docs/guides/declines-and-payment-attempts)
-- [Build a headless storefront](https://developers.withflintpay.com/docs/guides/headless-storefront)
+- [Build your own checkout](https://developers.withflintpay.com/docs/guides/headless-checkout?ref=github-examples)
+- [Securing a headless checkout](https://developers.withflintpay.com/docs/guides/headless-checkout-security?ref=github-examples)
+- [Declines and payment attempts](https://developers.withflintpay.com/docs/guides/declines-and-payment-attempts?ref=github-examples)
+- [Build a headless storefront](https://developers.withflintpay.com/docs/guides/headless-storefront?ref=github-examples)
