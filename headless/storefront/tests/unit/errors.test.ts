@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FlintError} from '@flintpay/sdk';
-import {appError,condition,scopeOfPath,sessionEnded,unknownOutcome} from '../../src/flint/errors.ts';
+import {LocalError,appError,condition,paymentUnknown,scopeOfPath,sessionEnded,unknownOutcome} from '../../src/flint/errors.ts';
 import {flintError} from './support/flint-error.ts';
 
 // Flint publishes shared codes and tells refusals apart by reason, request field and resource. The app names
@@ -66,6 +66,14 @@ test('only the work still in progress is an unknown outcome',()=>{
   assert.equal(unknownOutcome(flintError(409,'IDEMPOTENCY_KEY_IN_PROGRESS',{},{retry:'same_request'})),true);
   assert.equal(unknownOutcome(flintError(503,'SERVICE_UNAVAILABLE')),true);
   assert.equal(unknownOutcome(flintError(409,'VERSION_CONFLICT')),false);
+});
+
+test('a refusal Flint answered ends the step even when its outcome is unknown, except for a payment',()=>{
+  const refused=new FlintError('No code was sent.',{status:409,code:'ACTION_NOT_ALLOWED',outcome:'unknown',retry:'none'});
+  assert.equal(unknownOutcome(refused),false);assert.equal(appError(refused,'verification').kind,'conflict');
+  assert.equal(paymentUnknown(refused),true);
+  assert.equal(unknownOutcome(new FlintError('No answer.',{code:'network_error',outcome:'unknown',retry:'same_request'})),true);
+  assert.equal(unknownOutcome(new LocalError('CHECKOUT_PAYMENT_RESOLVING',409)),false);
 });
 
 test('routes read their error scope from the request path',()=>{

@@ -39,6 +39,18 @@ test('unknown charge without evidence blocks every new credential and keeps the 
     assert.equal(first.unknown,true);assert.equal(second.unknown,true);assert.equal(calls,8);assert.equal(new Set(keys).size,1);assert.equal(new Set(bodies).size,1);assert.ok(engine.unresolved(record));
   }finally{store.close();}
 });
+test('a payment Flint refuses ends once the order shows nothing running, but a lost try keeps waiting',async()=>{
+  const limited=new FlintError('Too many unsuccessful card payments.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'unknown',retry:'same_request'});
+  const run=async(firstLost:boolean)=>{
+    const store=new Store(':memory:');let calls=0;try{
+      const record=checkout(store),client={orders:{get:async()=>order(),pay:async()=>{calls++;throw firstLost&&calls===1?new Error('local transport interrupted'):limited;}},checkoutSessions:{get:async()=>({status:'open'})}} as unknown as Flint;
+      const engine=new PaymentEngine(client,createAuth('flint_test_PLACEHOLDER'),store,async()=>{});
+      const result=await engine.start(record.checkout_ref,input).catch((thrown:unknown)=>thrown);return {result,calls,open:!!engine.unresolved(record)};
+    }finally{store.close();}
+  };
+  const over=await run(false);assert.equal(over.result,limited);assert.equal(over.calls,1);assert.equal(over.open,false);
+  const lost=await run(true);assert.equal((lost.result as {unknown:boolean}).unknown,true);assert.equal(lost.open,true);
+});
 test('lost charge response reconciles an active attempt and no later click starts another charge',async()=>{
   const store=new Store(':memory:');try{
     const record=checkout(store);let current=order(),calls=0;

@@ -12,7 +12,21 @@ export function checkoutSessionUnusable(error:unknown):boolean{
   return credentialRejected(error)||error instanceof FlintError&&error.code==='FORBIDDEN'&&error.details[0]?.reason?.startsWith('checkout_recovery')===true;
 }
 export function errorStatus(error:unknown):number{return error instanceof FlintError ? error.status??503 : error instanceof LocalError ? error.status : 500;}
-export function unknownOutcome(error:unknown):boolean{return error instanceof FlintError?error.outcome==='unknown':!(error instanceof LocalError);}
+/** Whether a payment may still go through. Until Flint says it changed nothing, read the order before paying again. */
+export function paymentUnknown(error:unknown):boolean{return error instanceof FlintError?error.outcome==='unknown':!(error instanceof LocalError);}
+/**
+ * Whether Flint answered a payment with a refusal, so the order shows if anything went through. An answer that asks for
+ * the same request again, such as a rate limit, says so only while every try was answered: a lost one may still be running.
+ */
+export function refusedPayment(error:unknown,lost:boolean):error is FlintError{
+  if(!(error instanceof FlintError)||error.unanswered||!error.status||error.status>=500||[401,403].includes(error.status))return false;
+  return error.retry!=='same_request'||error.status===429&&!lost;
+}
+/**
+ * Whether any other step may still take effect. Once Flint answers with a refusal that the same key only repeats, the
+ * step is over, even if Flint can't promise that nothing changed. The next read shows what did.
+ */
+export function unknownOutcome(error:unknown):boolean{return paymentUnknown(error)&&!(error instanceof FlintError&&error.retry!=='same_request'&&(error.status??500)<500);}
 export function appError(error:unknown):AppError {
   const status=errorStatus(error);
   const code=error instanceof FlintError||error instanceof LocalError ? error.code : 'UNKNOWN_ERROR';
