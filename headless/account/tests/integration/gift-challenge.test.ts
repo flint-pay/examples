@@ -17,8 +17,8 @@ import {PaymentEngine,GIFT_SETTLE_MS} from '../../src/payments/engine.ts';
 const origin='https://checkout.staging.withflintpay.com',url=`${origin}/gift-card-challenge/gccf_fixture.token`,code='GIFTCODE-fixture-private',proof='gccp_fixtureProofOnlyOnce1234567890';
 function refusal(code='GIFT_CARD_CHALLENGE_REQUIRED',reason='proof_required',status=400,challengeUrl=url){
   const outcome=status>=500||code==='IDEMPOTENCY_KEY_IN_PROGRESS'?'unknown':'not_applied';
-  const remediation={retry:'none',next_actions:[{action_type:'complete_gift_card_challenge',url:challengeUrl}]};
-  return new FlintError('fixture refusal',{status,code,outcome,retry:'none',error:{details:[{code,reason,remediation}]}});
+  const retry=code==='IDEMPOTENCY_KEY_IN_PROGRESS'?'same_request':'none',remediation={retry,next_actions:[{action_type:'complete_gift_card_challenge',url:challengeUrl}]};
+  return new FlintError('fixture refusal',{status,code,outcome,retry,error:{details:[{code,reason,remediation}]}});
 }
 function fixture(){
  const dir=mkdtempSync(join(tmpdir(),'gift-challenge-backend-')),store=new Store(join(dir,'app.sqlite')),config=readConfig({FLINT_API_KEY:'flint_test_FIXTURE',FLINT_API_BASE_URL:'https://api.staging.withflintpay.com',APP_ORIGIN:'http://localhost:4100',PORT:'4100'});
