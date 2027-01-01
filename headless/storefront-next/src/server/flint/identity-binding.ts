@@ -1,5 +1,4 @@
 import type {Flint,CreateCustomerVerificationRequest} from '@flintpay/sdk';
-import {FlintError} from '@flintpay/sdk';
 import type {Auth} from './auth.ts';
 import {IdentityStore,digest,randomReference} from '../identity/index.ts';
 import type {User,Session} from '../identity/index.ts';
@@ -63,7 +62,7 @@ export class IdentityBinding {
     let verification;
     try{verification=await this.client.customerVerifications.create(body,this.auth.merchant(request.idempotency_key!));}
     catch(error){
-      if(error instanceof FlintError&&error.outcome==='not_applied')this.releaseVerification(request);
+      if(!unknownOutcome(error))this.releaseVerification(request);
       throw error;
     }
     this.identity.db.exec('BEGIN IMMEDIATE');

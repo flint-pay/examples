@@ -102,6 +102,26 @@ test('return resume reuses a completed key without advancing sequence or admitti
     assert.throws(()=>engine.job(row,'resume',{...body,order_payment_attempt_id:'other-attempt'},'return-key'));
   }finally{store.close();}
 });
+test('a payment Flint refuses ends once the order shows nothing running, but a lost try keeps waiting',async()=>{
+  const limited=()=>new FlintError('Too many unsuccessful card payments.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'unknown',retry:'same_request'});
+  const refused=()=>new FlintError('Fixture refusal.',{status:409,code:'ACTION_NOT_ALLOWED',outcome:'unknown',retry:'none'});
+  const body={action:'pay' as const,payment_source:{credential_type:'stripe_payment_method' as const,stripe:{payment_method:'pm_fixture'}},expected_outstanding_money:money(1800)};
+  const run=async(error:()=>FlintError,current:Order,status:'pending'|'unknown'='pending')=>{
+    const store=new Store(':memory:');let calls=0;
+    try{
+      const row=record(store),client={orders:{get:async()=>current,getPaymentAttempt:async()=>current.active_payment_attempt,pay:async()=>{calls++;throw error();}}} as unknown as Flint;
+      const engine=new PaymentEngine(client,createAuth('local-fixture'),store),job=engine.job(row,'pay',body);
+      const result=await engine.execute(engine.record(row.checkout_ref),{...job,status},()=>{}).catch((thrown:unknown)=>thrown);
+      return {result,calls,open:!!engine.unresolved(row)};
+    }finally{store.close();}
+  };
+  for(const error of [limited,refused]){
+    const over=await run(error,order());assert.ok(over.result instanceof FlintError);assert.equal(over.calls,1);assert.equal(over.open,false);
+  }
+  const running=await run(refused,{...order(),active_payment_attempt:attempt('requires_action',true)} as Order);
+  assert.equal(running.calls,1);assert.equal(running.open,false);assert.equal((running.result as {unknown:boolean}).unknown,false);
+  const lost=await run(limited,order(),'unknown');assert.equal(lost.open,true);assert.equal((lost.result as {unknown:boolean}).unknown,true);
+});
 test('an earlier terminal attempt does not prove a new unknown payment completed',()=>{
   const job={kind:'pay',attempt_id:null} as ActionRecord;const current=order();assert.equal(resolvesJob(job,current,attempt('succeeded',false,'prior-attempt')),false);
   assert.equal(resolvesJob(job,{...current,active_payment_attempt:attempt('processing')},attempt('processing')),true);

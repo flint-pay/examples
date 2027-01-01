@@ -1,7 +1,7 @@
 import {FlintError} from '@flintpay/sdk';
 import type {Flint,PaymentSourceCredential,Money,Order,OrderPaymentAttempt,PayOrderRequest,OrderGiftCardAllocationAcceptance} from '@flintpay/sdk';
 import type {Auth} from '../flint/auth.ts';
-import {LocalError,unknownOutcome,appError,checkoutSessionUnusable} from '../flint/errors.ts';
+import {LocalError,paymentUnknown,refusedPayment,unknownOutcome,appError,checkoutSessionUnusable} from '../flint/errors.ts';
 import {Store} from '../store/db.ts';
 import type {CheckoutRecord,ActionRecord,GiftChallengeRecord} from '../store/db.ts';
 import {createHash} from 'node:crypto';
@@ -192,6 +192,7 @@ export class PaymentEngine {
   async execute(record:CheckoutRecord,job:ActionRecord,assertOwnership:()=>void):Promise<PaymentResult>{
     if(['succeeded','rejected'].includes(job.status))return this.reconcile(record);
     if(!job.body)throw new LocalError('UNKNOWN_PAYMENT_OUTCOME',409);
+    let lost=job.status==='unknown';
     for(let retry=0;retry<4;retry++){
       assertOwnership();
       const saved=JSON.parse(job.body!,restoreAmount) as {stripe_fallback?:PayOrderRequest};
@@ -232,7 +233,7 @@ export class PaymentEngine {
           job={...job,body:json,idempotency_key:key};
           continue;
         }
-        if(!unknownOutcome(error)){
+        if(!paymentUnknown(error)){
           this.store.run("UPDATE actions SET status='rejected',body=NULL WHERE action_id=?",job.action_id);
           const code=error&&typeof error==='object'&&'code'in error?String(error.code):'';
           // An attempt already running, not resumable, or a session restricted to recovery: show the current state.
@@ -241,6 +242,15 @@ export class PaymentEngine {
           if(['VERSION_CONFLICT','CONCURRENT_MODIFICATION','LIMIT_EXCEEDED'].includes(code))return {...await this.reconcile(record),totalChanged:true};
           throw error;
         }
+        if(refusedPayment(error,lost)){
+          // Read before closing the payment: the order shows one that went through or is still running.
+          const result=await this.reconcile(record);
+          if(!result.unknown)return result;
+          this.store.run("UPDATE actions SET status='rejected',body=NULL WHERE action_id=?",job.action_id);
+          if(attemptOpen(result.attempt))return {...result,unknown:false};
+          throw error;
+        }
+        lost=true;
         this.store.run("UPDATE actions SET status='unknown',retry_after=? WHERE action_id=?",Date.now()+5000,job.action_id);
         if(error instanceof FlintError&&error.retry!=='same_request')break;
         if(retry<3)await this.delay([500,1000,2000][retry]!);

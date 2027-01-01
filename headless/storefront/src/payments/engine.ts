@@ -2,7 +2,7 @@ import type {Flint,ExpandedPaymentIntentSummary,Money,Order,OrderPaymentAttempt,
 import {FlintError} from '@flintpay/sdk';
 import {createHash} from 'node:crypto';
 import type {Auth} from '../flint/auth.ts';
-import {LocalError,condition,unknownOutcome,sessionEnded} from '../flint/errors.ts';
+import {LocalError,condition,paymentUnknown,refusedPayment,sessionEnded} from '../flint/errors.ts';
 import {Store} from '../store/db.ts';
 import type {CheckoutRecord,ActionRecord} from '../store/db.ts';
 import {moneyEqual,restoreAmount} from '../security/money.ts';
@@ -119,6 +119,7 @@ export class PaymentEngine {
   async execute(record:CheckoutRecord,job:ActionRecord,assertOwnership:()=>void):Promise<PaymentResult>{
     if(job.status==='succeeded'||job.status==='rejected')return this.reconcile(record);
     if(!job.body)throw new LocalError('UNKNOWN_PAYMENT_OUTCOME',409);
+    let lost=job.status==='unknown';
     for(let retry=0;retry<4;retry++){
       assertOwnership();
       const saved=JSON.parse(job.body!,restoreAmount) as {stripe_fallback?:PayOrderRequest};
@@ -158,12 +159,21 @@ export class PaymentEngine {
           job={...job,body:json,idempotency_key:key};
           continue;
         }
-        if(!unknownOutcome(error)){
+        if(!paymentUnknown(error)){
           if(error instanceof FlintError&&[401,403].includes(error.status??0)){this.store.run("UPDATE actions SET status='unknown' WHERE action_id=?",job.action_id);return this.reconcile(record);}
           this.store.run("UPDATE actions SET status='rejected',body=NULL WHERE action_id=?",job.action_id);
           if(['ORDER_PAYMENT_ATTEMPT_ACTIVE','PAYMENT_ATTEMPT_STILL_PROCESSING','PAYMENT_ATTEMPT_NOT_RESUMABLE'].includes(String(condition(error,'payment'))))return this.reconcile(record);
           throw error;
         }
+        if(refusedPayment(error,lost)){
+          // Read before closing the payment: the order shows one that went through or is still running.
+          const result=await this.reconcile(record);
+          if(!result.unknown)return result;
+          this.store.run("UPDATE actions SET status='rejected',body=NULL WHERE action_id=?",job.action_id);
+          if(attemptOpen(result.attempt))return {...result,unknown:false};
+          throw error;
+        }
+        lost=true;
         this.store.run("UPDATE actions SET status='unknown' WHERE action_id=?",job.action_id);
         if(error instanceof FlintError&&error.retry!=='same_request')break;
         if(retry<3)await new Promise(resolve=>setTimeout(resolve,[500,1000,2000][retry]));

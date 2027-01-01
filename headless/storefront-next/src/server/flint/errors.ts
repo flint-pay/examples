@@ -1,11 +1,29 @@
 import {FlintError} from '@flintpay/sdk';
 export type AppError={kind:'validation'|'conflict'|'auth'|'not_found'|'rate_limited'|'unavailable'|'unknown_outcome'|'bug';code:string;message_key:string;request_id?:string;params?:Record<string,number>};
+// Next.js bundles pages and route handlers separately, and each bundle gets its own copy of this class.
+// The shared runtime can throw either copy, so recognize both.
+const localError=Symbol.for('flint-example.local-error');
 export class LocalError extends Error {
-  code:string;status:number;
+  code:string;status:number;readonly [localError]=true;
   constructor(code:string,status=400){super(code);this.code=code;this.status=status;}
+  static [Symbol.hasInstance](value:unknown):boolean{return typeof value==='object'&&value!==null&&localError in value;}
 }
 export function errorStatus(error:unknown):number{return error instanceof FlintError ? error.code==='invalid_input'?400:error.status??503 : error instanceof LocalError ? error.status : 500;}
-export function unknownOutcome(error:unknown):boolean{return error instanceof FlintError?error.outcome==='unknown':!(error instanceof LocalError);}
+/** Whether a payment may still go through. Until Flint says it changed nothing, read the order before paying again. */
+export function paymentUnknown(error:unknown):boolean{return error instanceof FlintError?error.outcome==='unknown':!(error instanceof LocalError);}
+/**
+ * Whether Flint answered a payment with a refusal, so the order shows if anything went through. An answer that asks for
+ * the same request again, such as a rate limit, says so only while every try was answered: a lost one may still be running.
+ */
+export function refusedPayment(error:unknown,lost:boolean):error is FlintError{
+  if(!(error instanceof FlintError)||error.unanswered||!error.status||error.status>=500||[401,403].includes(error.status))return false;
+  return error.retry!=='same_request'||error.status===429&&!lost;
+}
+/**
+ * Whether any other step may still take effect. Once Flint answers with a refusal that the same key only repeats, the
+ * step is over, even if Flint can't promise that nothing changed. The next read shows what did.
+ */
+export function unknownOutcome(error:unknown):boolean{return paymentUnknown(error)&&!(error instanceof FlintError&&error.retry!=='same_request'&&(error.status??500)<500);}
 
 /** Where an error came from, for conditions whose public code is shared by several refusals. */
 export type ErrorScope='payment'|'verification'|'delivery'|'loyalty';
