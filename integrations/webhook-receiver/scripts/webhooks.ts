@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readConfig } from '../src/config.ts';
-import { createAuth, createClient, describeError, preflight } from '../src/flint.ts';
+import { createClient, describeError, preflight } from '../src/flint.ts';
 import { Inbox } from '../src/inbox.ts';
 import { catchUp } from '../src/catch-up.ts';
 import { processNext } from '../src/events.ts';
@@ -50,20 +50,19 @@ async function main() {
       return;
     }
 
-    const client = createClient(config.apiBaseUrl, config.sandboxGuard);
-    const auth = createAuth(config.apiKey);
-    await preflight(client, auth, config.sandboxGuard);
+    const client = createClient(config);
+    await preflight(client, config.sandboxGuard);
 
     if (command === 'catch-up') {
-      const result = await catchUp({ client, auth, inbox, endpointId: config.endpointId, lookbackHours: config.catchUpLookbackHours });
+      const result = await catchUp({ client, inbox, endpointId: config.endpointId, lookbackHours: config.catchUpLookbackHours });
       console.info(`Listed ${result.listed} events since ${result.since}. Recorded ${result.recorded} new, ${result.unavailable} without a payload.`);
       let processed = 0;
-      while (await processNext(inbox, { client, auth })) processed++;
+      while (await processNext(inbox, client)) processed++;
       if (processed) console.info(`Processed ${processed} due events. Run status to see the outcomes.`);
     } else if (command === 'failed') {
       const hours = Number(values.hours ?? config.catchUpLookbackHours);
       if (!Number.isInteger(hours) || hours < 1 || hours > 336) throw new Error('--hours: use a whole number from 1 to 336');
-      const found = await failedDeliveries({ client, auth }, { endpointId: config.endpointId, since: new Date(Date.now() - hours * 3_600_000), limit: 50 });
+      const found = await failedDeliveries(client, { endpointId: config.endpointId, since: new Date(Date.now() - hours * 3_600_000), limit: 50 });
       if (!found.length) console.info(`No failed deliveries in the last ${hours} hours${config.endpointId ? ` for ${config.endpointId}` : ''}.`);
       for (const { event, delivery } of found) {
         console.info([
@@ -75,7 +74,7 @@ async function main() {
         ].join('\n'));
       }
     } else if (command === 'attempts') {
-      for (const attempt of await deliveryAttempts({ client, auth }, id(argument, 'webhook_delivery_id'))) {
+      for (const attempt of await deliveryAttempts(client, id(argument, 'webhook_delivery_id'))) {
         const duration = attempt.duration_milliseconds ? ` in ${attempt.duration_milliseconds} ms` : '';
         console.info(`#${attempt.attempt_number} ${attempt.delivery_trigger} ${attempt.status} ${attempt.status_code ?? ''}${duration}  ${time(attempt.started_at)}`);
         if (attempt.error_category || attempt.error_summary) console.info(`  ${[attempt.error_category, attempt.error_summary].filter(Boolean).join(': ')}`);
@@ -83,14 +82,14 @@ async function main() {
       }
     } else if (command === 'resend') {
       const deliveryId = id(argument, 'webhook_delivery_id');
-      const action = await resendDelivery({ client, auth }, inbox, deliveryId, values.reason);
+      const action = await resendDelivery(client, inbox, deliveryId, values.reason);
       console.info(`Resend attempt ${action.attempt_number}: ${action.attempt_status}${action.status_code ? `, response ${action.status_code}` : ''}. Delivery is ${action.delivery_status}.`);
       if (inbox.event(action.webhook_event_id)) console.info(`This app already recorded ${action.webhook_event_id}, so the resend is a duplicate here. Use requeue to process it again.`);
     } else if (command === 'test-event') {
       if (!config.endpointId) throw new Error('Set FLINT_WEBHOOK_ENDPOINT_ID, or run npm run setup -- --apply. Test events go to a registered endpoint.');
       const eventType = argument ?? 'order.paid';
       if (!/^[a-z_]+(?:\.[a-z_]+)+$/.test(eventType)) throw new Error('Give an event type such as order.paid.');
-      const action = await sendTestEvent({ client, auth }, config.endpointId, eventType);
+      const action = await sendTestEvent(client, config.endpointId, eventType);
       console.info(`Sent ${eventType} as ${action.webhook_event_id}: ${action.attempt_status}${action.status_code ? `, response ${action.status_code}` : ''}${action.error_summary ? `, ${action.error_summary}` : ''}.`);
     } else {
       throw new Error(`Unknown command ${command}.\n\n${USAGE}`);

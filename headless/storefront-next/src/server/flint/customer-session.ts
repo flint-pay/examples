@@ -1,4 +1,4 @@
-import type {Client} from '@flintpay/node';
+import {FlintError,type Flint} from '@flintpay/sdk';
 import type {Auth,ReadOptions} from './auth.ts';
 import type {Store} from '../store/db.ts';
 import {IdentityStore,randomReference} from '../identity/index.ts';
@@ -14,8 +14,8 @@ const TTL_SECONDS=3600;
  * refresh token.
  */
 export class CustomerTokens {
-  client:Client;auth:Auth;identity:IdentityStore;store:Store;sandboxId:string;
-  constructor(client:Client,auth:Auth,identity:IdentityStore,store:Store,sandboxId:string){this.client=client;this.auth=auth;this.identity=identity;this.store=store;this.sandboxId=sandboxId;}
+  client:Flint;auth:Auth;identity:IdentityStore;store:Store;sandboxId:string;
+  constructor(client:Flint,auth:Auth,identity:IdentityStore,store:Store,sandboxId:string){this.client=client;this.auth=auth;this.identity=identity;this.store=store;this.sandboxId=sandboxId;}
   private async secret(user:User,replace?:string):Promise<string>{
     if(!this.identity.isBound(user,this.sandboxId))throw new LocalError('SESSION_ENDED',401);
     return this.store.locked(`customer-session:${user.user_id}`,async()=>{
@@ -28,11 +28,11 @@ export class CustomerTokens {
     });
   }
   /** Runs a read as the buyer. A secret Flint no longer accepts is replaced once. */
-  async read<T>(user:User,call:(options:ReadOptions<'customer'>)=>Promise<T>):Promise<T>{
+  async read<T>(user:User,call:(options:ReadOptions)=>Promise<T>):Promise<T>{
     const secret=await this.secret(user);
     try{return await call(this.auth.customer(secret));}
     catch(error){
-      if((error as {status?:number}).status!==401)throw error;
+      if(!(error instanceof FlintError)||error.status!==401)throw error;
       return call(this.auth.customer(await this.secret(user,secret)));
     }
   }

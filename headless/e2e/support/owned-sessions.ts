@@ -1,4 +1,4 @@
-import { Client } from '@flintpay/node';
+import { Flint } from '@flintpay/sdk';
 import type { Operator } from './operator.ts';
 import { pinnedFetch } from './sdk.ts';
 import { anonymousSessionClient, sessionCall } from './app-vault.ts';
@@ -6,7 +6,7 @@ import { invariant, apiFailure } from './safe.ts';
 
 // This exercises only a harness-created public session family. It cannot prove that
 // an application detects reuse of its own vault's family or signs its user out.
-export async function exerciseOwnSessionRefresh(operator: Operator, customerId: string, buyerClient: (secret: string) => Pick<Client, 'me'> = secret => new Client({ baseUrl: operator.clients.config.apiOrigin, customerToken: secret, transport: pinnedFetch(), maxAttempts: 1 }), anonymous: Pick<Client, 'customerSessions'> = anonymousSessionClient(operator.clients.requestIds)): Promise<string[]> {
+export async function exerciseOwnSessionRefresh(operator: Operator, customerId: string, buyerClient: (secret: string) => Pick<Flint, 'me'> = secret => new Flint({ baseUrl: operator.clients.config.apiOrigin, apiKey: null, fetch: pinnedFetch(), maxRetries: 0 }).with({ token: secret }), anonymous: Pick<Flint, 'customerSessions'> = anonymousSessionClient(operator.clients.requestIds)): Promise<string[]> {
   invariant(operator.ledger.state.resources.some(r => r.sandbox === 'A' && r.type === 'customer' && r.resource === customerId && r.owned), 'DISPOSABLE_SESSION_CUSTOMER_AUTHORITY_REQUIRED');
   invariant((await operator.clients.clients.A.customers.get(customerId)).customer_id === customerId, 'SESSION_CUSTOMER_CONTEXT_MISMATCH');
   const reviewAt = new Date(operator.runDate() + 86400_000).toISOString();

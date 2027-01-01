@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SdkError,errors} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
 import {appError,condition,scopeOfPath,sessionEnded,unknownOutcome} from '../../src/flint/errors.ts';
 import {flintError} from './support/flint-error.ts';
 
 // Flint publishes shared codes and tells refusals apart by reason, request field and resource. The app names
 // them by the condition its copy and flows branch on.
-const cases:[string,SdkError,string|undefined,string][]=[
+const cases:[string,FlintError,string|undefined,string][]=[
   ['a stale order version',flintError(409,'VERSION_CONFLICT',{param:'expected_version'},{retry:'after_refresh'}),undefined,'ORDER_CHANGED_REFRESH_REQUIRED'],
   ['a stale gift card allocation',flintError(409,'VERSION_CONFLICT',{param:'accepted_gift_card_allocation.order_version'},{retry:'after_refresh'}),'payment','ORDER_CHANGED_REFRESH_REQUIRED'],
   ['a stale delivery selection',flintError(409,'VERSION_CONFLICT',{param:'expected_delivery_selection_id'},{retry:'after_refresh'}),'delivery','DELIVERY_SELECTION_CHANGED'],
@@ -39,8 +39,8 @@ const cases:[string,SdkError,string|undefined,string][]=[
   ['a gift card challenge',flintError(409,'GIFT_CARD_CHALLENGE_REQUIRED',{reason:'proof_required'}),undefined,'GIFT_CARD_CHALLENGE_REQUIRED'],
   ['a signup whose email needs a code',flintError(409,'ACTION_NOT_ALLOWED',{reason:'verification_required',param:'save_payment_method',resource_type:'order'}),'payment','CUSTOMER_VERIFICATION_REQUIRED'],
   ['a saved-card listing that needs a code',flintError(409,'ACTION_NOT_ALLOWED',{reason:'verification_required'}),'payment','ACTION_NOT_ALLOWED'],
-  ['too many unsuccessful card payments',new errors.RateLimitError('Too many unsuccessful card payments.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'response',details:[],retryAfterMs:1_733_000}),'payment','CARD_ATTEMPTS_LIMITED'],
-  ['a short burst limit on pay',new errors.RateLimitError('Slow down.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'response',details:[],retryAfterMs:2_000}),'payment','RATE_LIMIT_EXCEEDED'],
+  ['too many unsuccessful card payments',new FlintError('Too many unsuccessful card payments.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'not_applied',retry:'none',headers:new Headers({'Retry-After-Ms':'1733000'})}),'payment','CARD_ATTEMPTS_LIMITED'],
+  ['a short burst limit on pay',new FlintError('Slow down.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'not_applied',retry:'none',headers:new Headers({'Retry-After-Ms':'2000'})}),'payment','RATE_LIMIT_EXCEEDED'],
 ];
 for(const [label,error,scope,expected] of cases)test(`${label} is named ${expected}`,()=>assert.equal(condition(error,scope as Parameters<typeof condition>[1]),expected));
 

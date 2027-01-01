@@ -6,7 +6,7 @@ import {bodyLimit} from 'hono/body-limit';
 import {serveStatic} from '@hono/node-server/serve-static';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
-import type {Client,RequestOptions,BuyerCheckoutSessionWithSecret,BuyerAction,AddressRequestInput,EmailChangeRequest,ReturnLineItemRequestInput} from '@flintpay/node';
+import type {Flint,RequestOptions,BuyerCheckoutSessionWithSecret,BuyerAction,AddressInput,EmailChangeRequest,ReturnLineItemInput} from '@flintpay/sdk';
 import {renderPage} from './views/index.ts';
 import type {PageId,RenderContext} from './views/types.ts';
 type Renderer=(pageId:PageId,context:RenderContext)=>string|Promise<string>;
@@ -17,7 +17,6 @@ import type {Session,User} from './identity/index.ts';
 import {CustomerSessions} from './flint/customer-sessions.ts';
 import {Store} from './store/db.ts';
 import type {CheckoutRecord,ActionRecord} from './store/db.ts';
-import type {ReadOptions} from './flint/auth.ts';
 import {createAuth} from './flint/auth.ts';
 import type {Preflight} from './flint/preflight.ts';
 import {LocalError,appError,errorStatus,unknownOutcome,giftPayError,checkoutSessionUnusable} from './flint/errors.ts';
@@ -26,7 +25,7 @@ import {securityHeaders} from './security/headers.ts';
 import {RateLimiter} from './security/rate-limit.ts';
 import {returnPath} from './security/paths.ts';
 import {resourceHint} from './security/hints.ts';
-import {text,required,id,bool,code,email,object,giftRecipient} from './security/input.ts';
+import {text,required,id,bool,code,email,object,giftRecipient,approvedMoney} from './security/input.ts';
 import {createHash} from 'node:crypto';
 import {validProof} from './flint/gift-challenge.ts';
 import {logRequest,logLaunchInvalid} from './security/log.ts';
@@ -44,7 +43,7 @@ function safeFormState(c:C):FormState{
   const dialog=path.startsWith('/subscriptions/')?(path.endsWith('/cancel')?'cancel':path.endsWith('/pause')?'pause':path.endsWith('/payment-method')?'payment_method':undefined):undefined;
   return {values,dialog};
 }
-export type Dependencies={config:Config;client:Client;identity:IdentityStore;store:Store;preflight:Preflight;render?:Renderer;paymentDelay?:(ms:number)=>Promise<void>};
+export type Dependencies={config:Config;client:Flint;identity:IdentityStore;store:Store;preflight:Preflight;render?:Renderer;paymentDelay?:(ms:number)=>Promise<void>};
 export function createApp(deps:Dependencies){
   const {config,client,identity,store,preflight}=deps,auth=createAuth(config.apiKey),sessions=new CustomerSessions(identity,client,auth,config,preflight.sandboxId),engine=new PaymentEngine(client,auth,store,deps.paymentDelay),limiter=new RateLimiter(),render:Renderer=deps.render??((pageId,context)=>renderPage(pageId,context as never));
   identity.db.exec(`CREATE TABLE IF NOT EXISTS account_email_reservations(email TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires_at INTEGER NOT NULL);
@@ -55,8 +54,8 @@ export function createApp(deps:Dependencies){
   const cookie=(c:C,token:string)=>setCookie(c,config.cookieName,token,{httpOnly:true,sameSite:'Lax',secure,path:'/',maxAge:30*24*3600});
   const nonce=(c:C)=>{const value=c.req.header('X-Action-ID')??c.get('body')?._action_id;return value===undefined?undefined:id(value);};
   const user=(c:C)=>{const value=c.get('user');if(!identity.isBound(value,preflight.sandboxId))throw new LocalError('SESSION_ENDED',401);return value;};
-  const me=<T>(c:C,fn:(opts:ReadOptions<'customer'>)=>Promise<T>)=>sessions.call(user(c),opts=>fn({...opts,idempotencyKey:undefined}));
-  const mutate=<T>(c:C,action:string,resource:string,body:unknown,fn:(opts:RequestOptions<'customer'>&{idempotencyKey:string})=>Promise<T>)=>store.mutate(`${preflight.sandboxId}:${user(c).user_id}:${resource}`,action,body,key=>sessions.call(user(c),opts=>fn({...opts,idempotencyKey:key}),key),nonce(c));
+  const me=<T>(c:C,fn:(opts:RequestOptions)=>Promise<T>)=>sessions.call(user(c),fn);
+  const mutate=<T>(c:C,action:string,resource:string,body:unknown,fn:(opts:RequestOptions&{idempotencyKey:string})=>Promise<T>)=>store.mutate(`${preflight.sandboxId}:${user(c).user_id}:${resource}`,action,body,key=>sessions.call(user(c),opts=>fn({...opts,idempotencyKey:key}),key),nonce(c));
   const isJson=(c:C)=>c.req.header('Content-Type')?.includes('application/json')||c.req.header('Accept')?.includes('application/json');
   const flash=(c:C,key:string,params?:Record<string,string|number>)=>identity.db.prepare('UPDATE sessions SET flash=? WHERE session_hash=?').run(JSON.stringify({notices:[params?{key,params}:key]}),c.get('session').session_hash);
   const finish=(c:C,path:string,data?:unknown)=>isJson(c)?c.json(data??{ok:true}):c.redirect(path,303);
@@ -259,13 +258,14 @@ export function createApp(deps:Dependencies){
       });
     }
     const seen=new Set<string>();
-    const lines:ReturnLineItemRequestInput[]=(raw as unknown[]).map(value=>{
-      const row=object(value),lineId=id(row.order_line_item_id),fulfillmentId=id(row.fulfillment_id),quantity=required(row.requested_quantity,20),reason=id(row.return_reason_id),key=`${lineId}:${fulfillmentId}`;
+    const lines:ReturnLineItemInput[]=(raw as unknown[]).map(value=>{
+      const row=object(value),lineId=id(row.order_line_item_id),fulfillmentId=id(row.fulfillment_id),rawQuantity=required(row.requested_quantity,20),reason=id(row.return_reason_id),key=`${lineId}:${fulfillmentId}`;
+      const quantity=/^\d+$/.test(rawQuantity)?Number(rawQuantity):NaN;
       const eligible=data.eligibility.line_items.find(line=>line.order_line_item_id===lineId&&line.fulfillment_id===fulfillmentId);
-      if(seen.has(key)||!eligible||!eligible.can_buyer_request||eligible.eligibility.status==='ineligible'||!/^\d+$/.test(quantity)||BigInt(quantity)<1n||BigInt(quantity)>BigInt(eligible.eligibility.eligible_quantity)||!data.reasons.some(r=>r.return_reason_id===reason))throw new LocalError('RETURN_SELECTION_INVALID');
+      if(seen.has(key)||!eligible||!eligible.can_buyer_request||eligible.eligibility.status==='ineligible'||!Number.isSafeInteger(quantity)||quantity<1||quantity>eligible.eligibility.eligible_quantity||!data.reasons.some(r=>r.return_reason_id===reason))throw new LocalError('RETURN_SELECTION_INVALID');
       const buyerNote=row.buyer_note?text(row.buyer_note,500):undefined;
       if(data.reasons.find(r=>r.return_reason_id===reason)?.is_note_required&&!buyerNote)throw new LocalError('RETURN_REASON_NOTE_REQUIRED');
-      seen.add(key);return {order_line_item_id:lineId,fulfillment_id:fulfillmentId,requested_quantity:counter(quantity),return_reason_id:reason,buyer_note:buyerNote};
+      seen.add(key);return {order_line_item_id:lineId,fulfillment_id:fulfillmentId,requested_quantity:quantity,return_reason_id:reason,buyer_note:buyerNote};
     });
     if(!lines.length)throw new LocalError('RETURN_SELECTION_REQUIRED');
     const created=await mutate(c,'create-return',`order:${orderId}`,{order_id:orderId,line_items:lines},opts=>client.me.createReturn({order_id:orderId,line_items:lines},opts));flash(c,'return_requested');return finish(c,`/returns/${created.return_id}`,{return:project('return',created)});
@@ -292,12 +292,12 @@ export function createApp(deps:Dependencies){
   app.get('/invoices/:invoiceId/pdf',async c=>{
     const invoiceId=id(c.req.param('invoiceId'));await ownedInvoice(c,invoiceId);
     const result=await me(c,opts=>client.me.getInvoicePDF(invoiceId,undefined,opts));
-    c.header('Content-Type','application/pdf');c.header('Content-Disposition','attachment; filename="invoice.pdf"');return c.body(result.data as Uint8Array<ArrayBuffer>);
+    c.header('Content-Type','application/pdf');c.header('Content-Disposition','attachment; filename="invoice.pdf"');return c.body(await result.arrayBuffer());
   });
   app.get('/invoices/:invoiceId/credit-notes/:creditNoteId/pdf',async c=>{
     const invoiceId=id(c.req.param('invoiceId')),creditId=id(c.req.param('creditNoteId'));await ownedInvoice(c,invoiceId);
     await me(c,opts=>client.me.getCreditNote(creditId,undefined,opts));
-    const result=await me(c,opts=>client.me.getCreditNotePDF(creditId,undefined,opts));c.header('Content-Type','application/pdf');c.header('Content-Disposition','attachment; filename="credit-note.pdf"');return c.body(result.data as Uint8Array<ArrayBuffer>);
+    const result=await me(c,opts=>client.me.getCreditNotePDF(creditId,undefined,opts));c.header('Content-Type','application/pdf');c.header('Content-Disposition','attachment; filename="credit-note.pdf"');return c.body(await result.arrayBuffer());
   });
   const paymentRecord=(c:C,type:'invoice'|'return',resourceId:string)=>{
     const record=store.checkout(user(c).user_id,preflight.sandboxId,type,resourceId);if(!record)throw new LocalError('NOT_FOUND',404);return record;
@@ -359,12 +359,17 @@ export function createApp(deps:Dependencies){
     try{
       let payInput:PayInput|undefined;
       if(kind==='submit'){
-        const body=c.get('body'),approved=object(body.approved_outstanding_money),amount=required(approved.amount,30),currency=required(approved.currency,3);
-        if(!/^\d+$/.test(amount)||!/^[A-Z]{3}$/.test(currency))throw new LocalError('INVALID_INPUT');
+        const body=c.get('body');
+        const outstanding=approvedMoney(body.approved_outstanding_money);
         let credential:PayInput['credential'];if(body.credential){const value=object(body.credential),kind=value.kind;if(kind!=='confirmation_token'&&kind!=='payment_method_token'&&kind!=='saved_payment_method')throw new LocalError('INVALID_INPUT');credential={kind,value:required(value.value,2048)};}
         const collection=body.approved_collection_kind;if(collection!=='processor'&&collection!=='settlement')throw new LocalError('INVALID_INPUT');
-        let giftMoney:PayInput['approved_gift_card_money'];if(body.approved_gift_card_money){const value=object(body.approved_gift_card_money),giftAmount=required(value.amount,30),giftCurrency=required(value.currency,3);if(!/^\d+$/.test(giftAmount)||!/^[A-Z]{3}$/.test(giftCurrency))throw new LocalError('INVALID_INPUT');giftMoney={amount:giftAmount as `${bigint}`,currency:giftCurrency};}
-        payInput={approved_outstanding_money:{amount:amount as `${bigint}`,currency},approved_collection_kind:collection,approved_order_revision:body.approved_order_revision===undefined?undefined:counter(body.approved_order_revision),approved_gift_card_money:giftMoney,credential};
+        payInput={
+          approved_outstanding_money:outstanding,
+          approved_collection_kind:collection,
+          approved_order_revision:body.approved_order_revision===undefined?undefined:counter(body.approved_order_revision),
+          approved_gift_card_money:body.approved_gift_card_money?approvedMoney(body.approved_gift_card_money):undefined,
+          credential,
+        };
       }
       const result=kind==='submit'?await engine.start(record.checkout_ref,payInput!,nonce(c)):kind==='resume'?await engine.resume(record.checkout_ref,nonce(c)):kind==='cancel'?await engine.cancel(record.checkout_ref):await engine.status(record.checkout_ref);
       return c.json(await engine.view(record,result));
@@ -555,7 +560,7 @@ export function createApp(deps:Dependencies){
   app.get('/addresses/:addressId/edit',async c=>page(c,'ac-address-form',{mode:'edit',address:project('address',await me(c,opts=>client.me.getAddress(id(c.req.param('addressId')),undefined,opts)))}));
   const addressInput=(body:Record<string,unknown>)=>{
     const a=body.address?object(body.address):body;
-    const address:AddressRequestInput={line1:required(a.line1),line2:a.line2?text(a.line2):undefined,city:required(a.city),state:required(a.state),postal_code:required(a.postal_code,30),country:required(a.country,2).toUpperCase()};
+    const address:AddressInput={line1:required(a.line1),line2:a.line2?text(a.line2):undefined,city:required(a.city),state:required(a.state),postal_code:required(a.postal_code,30),country:required(a.country,2).toUpperCase()};
     if(!/^[A-Z]{2}$/.test(address.country))throw new LocalError('INVALID_INPUT');
     return {address,recipient_name:required(body.recipient_name),label:body.label?text(body.label):undefined,phone:body.phone?text(body.phone,40):undefined};
   };
@@ -603,7 +608,7 @@ export function createApp(deps:Dependencies){
     return page(c,'ac-email-preferences',{signed_in:bound,preferences:preferences?.status==='ok'?preferences.value:null,preferences_error:preferences?.status==='error'?preferences.error:null});
   });
   app.post('/email-preferences/lookup',async c=>{
-    const result=await client.emailPreferenceLinks.lookup({token:required(c.get('body').token,8192)},auth.merchant());return c.json({link:project('link',result)});
+    const token=required(c.get('body').token,8192);const result=await client.emailPreferenceLinks.lookup({token},auth.merchant());return c.json({link:project('link',result)});
   });
   app.post('/email-preferences/unsubscribe',async c=>{
     const token=required(c.get('body').token,8192);

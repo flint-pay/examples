@@ -3,24 +3,20 @@ import { join } from 'node:path';
 import { checkoutRoot } from './private-files.ts';
 import { vaultReadScope } from './app-vault.ts';
 import { Results } from './results.ts';
-import type { Config } from './config.ts';
+import { SDK_VERSION, type Config } from './config.ts';
 import type { Fixtures } from './fixtures.ts';
 import { atPath } from './fixtures.ts';
 import { fixturePrerequisites, rows } from '../scenarios/registry.ts';
 
 export type GiftSdkEvidence={pin:string;installed:string;resolved:string};
-/** 8.0.0-beta.3 added the public gift challenge; every later major's prereleases keep it. */
-function betaReady(version:string):boolean{const beta=/^(\d+)\.0\.0-beta\.(\d+)$/.exec(version);return !!beta&&(Number(beta[1])>8||Number(beta[1])===8&&Number(beta[2])>=3);}
 export function giftChallengeSdkReady(evidence:readonly GiftSdkEvidence[]):boolean{
-  if(evidence.length!==3)return false;const version=evidence[0]?.pin;
-  const stable=/^(\d+)\.\d+\.\d+$/.exec(version??'');
-  if(!version||!(stable?Number(stable[1])>=3:betaReady(version)||/^3\.0\.0-beta\.\d{14}$/.test(version)&&version>='3.0.0-beta.20261008013000'))return false;
-  return evidence.every(item=>{if(item.pin!==version||item.installed!==version)return false;try{const url=new URL(item.resolved);return url.protocol==='https:'&&url.hostname==='registry.npmjs.org'&&!url.username&&!url.password&&url.pathname.endsWith('.tgz');}catch{return false;}});
+  return evidence.length===3 && evidence.every(({pin,installed,resolved})=>
+    pin===SDK_VERSION && installed===pin && resolved===`https://registry.npmjs.org/@flintpay/sdk/-/sdk-${pin}.tgz`);
 }
 export function giftChallengeReadiness(evidence:readonly GiftSdkEvidence[],attestation:Pick<Fixtures['readiness']['A'],'publicGiftChallenge'|'checkedAt'>):{ready:boolean;code:string}{const sdk=giftChallengeSdkReady(evidence);return {ready:sdk&&attestation.publicGiftChallenge===true&&Number.isFinite(Date.parse(attestation.checkedAt)),code:sdk?'STAGING_GIFT_CHALLENGE_RELEASE_REQUIRED':'PINNED_SDK_PUBLIC_GIFT_CHALLENGE_UNAVAILABLE'};}
 export function localGiftSdkEvidence():GiftSdkEvidence[]{
   try{return ['storefront','account','e2e'].map(app=>{const root=join(checkoutRoot,'headless',app),read=(path:string)=>JSON.parse(readFileSync(path,'utf8'));
-    return {pin:read(join(root,'package.json')).dependencies['@flintpay/node'],installed:read(join(root,'node_modules/@flintpay/node/package.json')).version,resolved:read(join(root,'package-lock.json')).packages['node_modules/@flintpay/node'].resolved};
+    return {pin:read(join(root,'package.json')).dependencies['@flintpay/sdk'],installed:read(join(root,'node_modules/@flintpay/sdk/package.json')).version,resolved:read(join(root,'package-lock.json')).packages['node_modules/@flintpay/sdk'].resolved};
   });}catch{return [];}
 }
 export function inventoryReadiness(config: Config, fixtures: Fixtures, results: Results): void {

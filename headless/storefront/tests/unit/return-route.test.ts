@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type {Client,Order,OrderPaymentAttempt,PayOrderRequestInput,RequestOptions} from '@flintpay/node';
+import type {Flint,Order,OrderPaymentAttempt,PayOrderRequest,RequestOptions} from '@flintpay/sdk';
 import {Store} from '../../src/store/db.ts';
 import {IdentityStore} from '../../src/identity/index.ts';
 import {readConfig} from '../../src/config.ts';
@@ -11,11 +11,11 @@ test('a provider return leaves the durable Stripe fallback untouched until the n
   const store=new Store(':memory:'),identity=new IdentityStore(':memory:');
   try{
     const config=readConfig({FLINT_API_KEY:'flint_test_FIXTURE',FLINT_API_BASE_URL:'https://api.staging.withflintpay.com',APP_ORIGIN:'http://localhost:4100',PORT:'4100'});
-    const owner=identity.createSession(),money={amount:'1000' as const,currency:'USD'};
+    const owner=identity.createSession(),money={amount:1000 as const,currency:'USD'};
     const order={order_id:'ord_fixture',status:'open',payment_status:'unpaid',version:1,line_items:[],settlement_amounts:{outstanding_money:money},payment_collection:{stripe:{elements:{}}}} as unknown as Order;
     const checkout={checkout_session_id:'cs_fixture',status:'open',is_in_recovery:true};
-    const sent:{body:PayOrderRequestInput;key?:string}[]=[];let failRead=false;
-    const client={orders:{get:async()=>{if(failRead){failRead=false;throw new Error('refusal read failed');}return order;},getPaymentAttempt:async()=>order.active_payment_attempt,pay:async(_id:string,body:PayOrderRequestInput,options:RequestOptions)=>{
+    const sent:{body:PayOrderRequest;key?:string}[]=[];let failRead=false;
+    const client={orders:{get:async()=>{if(failRead){failRead=false;throw new Error('refusal read failed');}return order;},getPaymentAttempt:async()=>order.active_payment_attempt,pay:async(_id:string,body:PayOrderRequest,options:RequestOptions)=>{
       sent.push({body,key:options.idempotencyKey});
       if(sent.length===1){
         order.active_payment_attempt={order_id:order.order_id,order_payment_attempt_id:'attempt_fixture',status:'requires_action',is_resumable:true,pending_actions:[],payment_intents:[]} as unknown as OrderPaymentAttempt;
@@ -23,7 +23,7 @@ test('a provider return leaves the durable Stripe fallback untouched until the n
       }
       order.active_payment_attempt={...order.active_payment_attempt,status:'processing',is_resumable:false} as OrderPaymentAttempt;
       return {order,order_payment_attempt:order.active_payment_attempt};
-    }},checkoutSessions:{get:async()=>checkout}} as unknown as Client;
+    }},checkoutSessions:{get:async()=>checkout}} as unknown as Flint;
     store.run('INSERT INTO checkouts(checkout_ref,session_hash,kind,order_id,checkout_session_id,checkout_auth_token,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)','chk_fixture',owner.session.session_hash,'order',order.order_id,checkout.checkout_session_id,'fixture checkout authority',Date.now(),Date.now());
     const {app,payments}=createApp({config,client,store,identity,preflight:{sandboxId:'sandbox_fixture',cards:'enabled'}});
     const row=payments.record('chk_fixture'),job=payments.job(row,'pay',{action:'pay',client_action_type:'url',payment_source:{credential_type:'stripe_confirmation_token',stripe:{confirmation_token:'ctoken_fixture'}}});

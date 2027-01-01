@@ -12,7 +12,7 @@ async function main() {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
-  invariant(pkg.dependencies['@flintpay/node'] === SDK_VERSION && lock.packages['node_modules/@flintpay/node'].version === SDK_VERSION, 'SDK_EXACT_PIN_REQUIRED');
+  invariant(pkg.dependencies['@flintpay/sdk'] === SDK_VERSION && lock.packages['node_modules/@flintpay/sdk']?.version === SDK_VERSION, 'SDK_EXACT_PIN_REQUIRED');
   const sources: { path: string; text: string }[] = [];
   const walk = async (dir: string): Promise<void> => {
     for (const item of await readdir(dir, { withFileTypes: true })) {

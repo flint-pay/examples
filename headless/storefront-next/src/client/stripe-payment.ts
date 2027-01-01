@@ -133,10 +133,6 @@ export async function runClientAction(
   }
 }
 
-function minorNumber(money: Money | null | undefined): number {
-  return money ? Number(money.amount) : 0;
-}
-
 function optionsForSaving(options: Record<string, unknown> | undefined, saving: boolean): Record<string, Record<string, unknown>> {
   const copy = JSON.parse(JSON.stringify(options ?? {})) as Record<string, Record<string, unknown>>;
   if (saving) {
@@ -197,7 +193,7 @@ export async function createStripePayment(options: {
   const setupMode = guidance.mode === 'setup';
   const subscription = options.kind === 'subscription';
   let saving = false;
-  let amountMinor = minorNumber(options.amount ?? guidance.amount_money);
+  let amountMinor = (options.amount ?? guidance.amount_money)?.amount ?? 0;
   const types = guidance.payment_method_types.filter((type) => !(options.excludeAffirm && type === 'affirm'));
 
   // The Payment and Express Checkout Elements share one explicit method selection. Stripe rejects wallet
@@ -327,8 +323,8 @@ export async function createStripePayment(options: {
     },
     isSaving: () => saving,
     updateAmount(money: Money | null) {
-      if (setupMode || !money || Number(money.amount) <= 0) return;
-      amountMinor = minorNumber(money);
+      if (setupMode || !money || money.amount <= 0) return;
+      amountMinor = money.amount;
       paymentElements.update({ amount: amountMinor } as never);
       walletElements?.update({ amount: amountMinor } as never);
       messaging?.update({ amount: amountMinor });

@@ -1,4 +1,4 @@
-import type {OrderPaymentAttempt} from '@flintpay/node';
+import type {OrderPaymentAttempt} from '@flintpay/sdk';
 export type NextStep='done'|'pay_remaining'|'new_payment'|'capture'|'authenticate'|'resume'|'wait'|'bank_processing';
 export function nextStep(attempt:OrderPaymentAttempt|undefined,options:Map<string,string>=new Map()):NextStep {
   if(!attempt)return 'new_payment';

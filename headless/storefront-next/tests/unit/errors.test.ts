@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SdkError,errors} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
 import {appError,condition,scopeOfPath,sessionEnded,unknownOutcome} from '../../src/server/flint/errors.ts';
 import {flintError} from './support/flint-error.ts';
 
 // Flint publishes shared codes and tells refusals apart by reason, request field and resource. The app names
 // them by the condition its copy and flows branch on.
-const cases:[string,SdkError,string|undefined,string][]=[
+const cases:[string,FlintError,string|undefined,string][]=[
   ['a stale order version',flintError(409,'VERSION_CONFLICT',{param:'expected_version'},{retry:'after_refresh'}),undefined,'ORDER_CHANGED_REFRESH_REQUIRED'],
   ['a stale gift card allocation',flintError(409,'VERSION_CONFLICT',{param:'accepted_gift_card_allocation.order_version'},{retry:'after_refresh'}),'payment','ORDER_CHANGED_REFRESH_REQUIRED'],
   ['a stale delivery selection',flintError(409,'VERSION_CONFLICT',{param:'expected_delivery_selection_id'},{retry:'after_refresh'}),'delivery','DELIVERY_SELECTION_CHANGED'],
@@ -40,7 +40,7 @@ const cases:[string,SdkError,string|undefined,string][]=[
   ['a gift card challenge',flintError(409,'GIFT_CARD_CHALLENGE_REQUIRED',{reason:'proof_required'}),undefined,'GIFT_CARD_CHALLENGE_REQUIRED'],
   ['a signup whose email needs a code',flintError(409,'ACTION_NOT_ALLOWED',{reason:'verification_required',param:'save_payment_method',resource_type:'order'}),'payment','CUSTOMER_VERIFICATION_REQUIRED'],
   ['a saved-card listing that needs a code',flintError(409,'ACTION_NOT_ALLOWED',{reason:'verification_required'}),'payment','ACTION_NOT_ALLOWED'],
-  ['too many unsuccessful card payments',new errors.RateLimitError('Too many unsuccessful card payments.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'response',details:[],retryAfterMs:1_733_000}),'payment','CARD_ATTEMPTS_LIMITED'],
+  ['too many unsuccessful card payments',new FlintError('Too many unsuccessful card payments.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'not_applied',retry:'none',headers:new Headers({'Retry-After-Ms':'1733000'})}),'payment','CARD_ATTEMPTS_LIMITED'],
   ['too few points for a reward',flintError(409,'LIMIT_EXCEEDED',{param:'loyalty_reward.loyalty_reward_id',available_points:120,required_points:250}),'loyalty','LOYALTY_POINTS_INSUFFICIENT'],
   ['a reward from an unconfirmed checkout',flintError(409,'ACTION_NOT_ALLOWED',{reason:'customer_verification_required'}),'loyalty','LOYALTY_VERIFICATION_REQUIRED'],
   ['a reward already on the order',flintError(409,'ACTION_NOT_ALLOWED',{reason:'already_applied'}),'loyalty','LOYALTY_REWARD_ALREADY_APPLIED'],
@@ -53,7 +53,7 @@ const cases:[string,SdkError,string|undefined,string][]=[
   ['a declined promotion code outside loyalty',flintError(409,'PROMOTION_DECLINED'),undefined,'PROMOTION_DECLINED'],
   ['a sandbox past its daily email recipients',flintError(409,'LIMIT_REACHED',{reason:'sandbox_email_recipients',limit:10}),'verification','SANDBOX_EMAIL_LIMIT_REACHED'],
   ['the same limit on the account code',flintError(409,'LIMIT_REACHED',{reason:'sandbox_email_recipients',limit:10}),undefined,'SANDBOX_EMAIL_LIMIT_REACHED'],
-  ['a short burst limit on pay',new errors.RateLimitError('Slow down.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'response',details:[],retryAfterMs:2_000}),'payment','RATE_LIMIT_EXCEEDED'],
+  ['a short burst limit on pay',new FlintError('Slow down.',{status:429,code:'RATE_LIMIT_EXCEEDED',outcome:'not_applied',retry:'none',headers:new Headers({'Retry-After-Ms':'2000'})}),'payment','RATE_LIMIT_EXCEEDED'],
 ];
 for(const [label,error,scope,expected] of cases)test(`${label} is named ${expected}`,()=>assert.equal(condition(error,scope as Parameters<typeof condition>[1]),expected));
 

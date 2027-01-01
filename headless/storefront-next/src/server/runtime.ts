@@ -1,5 +1,5 @@
 import 'server-only';
-import type {Client} from '@flintpay/node';
+import type {Flint} from '@flintpay/sdk';
 import {readConfig} from './config.ts';
 import type {Config} from './config.ts';
 import {createAuth} from './flint/auth.ts';
@@ -18,7 +18,7 @@ import {RateLimiter} from './security/rate-limit.ts';
 import {CustomerTokens} from './flint/customer-session.ts';
 import {Loyalty} from './flint/loyalty.ts';
 
-export type Runtime={config:Config;preflight:Preflight;client:Client;auth:Auth;store:Store;identity:IdentityStore;catalog:Catalog;carts:Carts;payments:PaymentEngine;checkouts:Checkouts;binding:IdentityBinding;limits:RateLimiter;loyalty:Loyalty};
+export type Runtime={config:Config;preflight:Preflight;client:Flint;auth:Auth;store:Store;identity:IdentityStore;catalog:Catalog;carts:Carts;payments:PaymentEngine;checkouts:Checkouts;binding:IdentityBinding;limits:RateLimiter;loyalty:Loyalty};
 
 async function boot():Promise<Runtime>{
   const config=readConfig();const client=createClient(config.apiBaseUrl,config.sandboxGuard);const auth=createAuth(config.apiKey);

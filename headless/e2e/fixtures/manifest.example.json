@@ -60,7 +60,7 @@
       "productId": "prod_PLACEHOLDER",
       "variantId": "var_PLACEHOLDER",
       "unitPrice": {
-        "amount": "1800",
+        "amount": 1800,
         "currency": "USD"
       }
     }

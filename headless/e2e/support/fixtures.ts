@@ -12,7 +12,7 @@ export type Fixtures = {
   buyers: Record<Buyer, { email: string; password: string; customerId?: string; verified: boolean }>;
   resources: ExistingResource[];
   settingsAuthority: Partial<Record<Sandbox, { runOwned: boolean; owner: string; reviewAt: string }>>;
-  products: Record<string, { productId: string; variantId: string; unitPrice: { amount: string; currency: string } }>;
+  products: Record<string, { productId: string; variantId: string; unitPrice: { amount: number; currency: string } }>;
   plans: Record<string, string>;
   values: Record<string, any>;
   // These receipts describe independent local checks. They do not establish e2e PASS.

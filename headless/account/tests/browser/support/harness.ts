@@ -339,7 +339,7 @@ for (const [root, kind, pageId] of [
       const state = pageContext(pageId, harness.unconfirmed === 'apply' ? 'gift_unconfirmed_apply' : 'gift_unconfirmed_remove').data.state;
       return c.json({ error: { kind: 'conflict', code: 'GIFT_CARD_CHANGE_UNCONFIRMED', message_key: 'gift_card_change_unconfirmed' }, state, next: state.next }, 409);
     }
-    const body = (await c.req.json().catch(() => ({}))) as { approved_outstanding_money?: { amount: string } };
+    const body = (await c.req.json().catch(() => ({}))) as { approved_outstanding_money?: { amount: number } };
     switch (harness.scenario) {
       case 'decline_then_success':
         if (harness.submits === 1) {
@@ -362,7 +362,7 @@ for (const [root, kind, pageId] of [
       case 'unknown_action':
         return c.json(job(urlState(), { client_action: { type: 'future', expiresAt: FUTURE, url: 'javascript:alert(1)', stripe: clientAction.stripe } }));
       case 'total_changed': {
-        if (body.approved_outstanding_money?.amount === '13000') return c.json(job(doneState()));
+        if (body.approved_outstanding_money?.amount === 13000) return c.json(job(doneState()));
         const state = paymentState({ approved_outstanding_money: usd(13000), total_changed: true, notices: ['total_changed'] });
         return c.json({ error: { kind: 'conflict', code: 'ORDER_CHANGED_REFRESH_REQUIRED', message_key: 'total_changed' }, state, next: state.next }, 409);
       }

@@ -76,7 +76,7 @@ test.describe('invoice payment', () => {
 
     const posts = await submitCalls(request);
     expect(posts).toHaveLength(1);
-    expect(posts[0]?.body).toEqual({ credential: { kind: 'confirmation_token', value: 'ctoken_stub_1' }, approved_outstanding_money: { amount: '12000', currency: 'USD' }, approved_collection_kind: 'processor' });
+    expect(posts[0]?.body).toEqual({ credential: { kind: 'confirmation_token', value: 'ctoken_stub_1' }, approved_outstanding_money: { amount: 12000, currency: 'USD' }, approved_collection_kind: 'processor' });
     expect(posts[0]?.actionId).toBeTruthy();
     expect(posts[0]?.csrf).toBe('csrf-example-token');
     expect(posts[0]?.origin).toBe(baseURL);
@@ -194,7 +194,7 @@ test.describe('invoice payment', () => {
     await expect(page).toHaveURL(new RegExp(`${COMPLETE_INVOICE}$`));
     const posts = await submitCalls(request);
     expect(posts).toHaveLength(2);
-    expect((posts[1]?.body as { approved_outstanding_money: unknown }).approved_outstanding_money).toEqual({ amount: '13000', currency: 'USD' });
+    expect((posts[1]?.body as { approved_outstanding_money: unknown }).approved_outstanding_money).toEqual({ amount: 13000, currency: 'USD' });
   });
 
   test('a lost response retries the same request and never starts a second payment', async ({ page, request }) => {
@@ -643,7 +643,7 @@ test.describe('invoice payment', () => {
     await page.getByTestId('ac-pay-button').click();
     await expect(page).toHaveURL(new RegExp(`${COMPLETE_INVOICE}$`));
     const posts = await submitCalls(request);
-    expect((posts[0]?.body as { approved_outstanding_money: unknown }).approved_outstanding_money).toEqual({ amount: '7000', currency: 'USD' });
+    expect((posts[0]?.body as { approved_outstanding_money: unknown }).approved_outstanding_money).toEqual({ amount: 7000, currency: 'USD' });
   });
 
   test('an expired page offers to start again and no payment form', async ({ page }) => {

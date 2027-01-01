@@ -1,27 +1,21 @@
-import { formatMoney as formatMoneyShared, isPositive, isZero, minorToDecimal } from '../../public/js/money.js';
 import type { Money } from './types.ts';
-
-export { isPositive, isZero, minorToDecimal };
-
-export function formatMoney(money: Money | null | undefined): string {
-  return formatMoneyShared(money);
-}
+export { formatMoney, isPositive, isZero, minorToDecimal } from '../../public/js/money.js';
 
 /** Sums money values of one currency. Returns null when currencies differ or a value is missing. */
 export function sumMoney(values: (Money | null | undefined)[]): Money | null {
-  let total = 0n;
+  let total = 0;
   let currency: string | null = null;
   for (const value of values) {
     if (!value) return null;
     if (currency && currency !== value.currency) return null;
     currency = value.currency;
-    total += BigInt(value.amount);
+    total += value.amount;
   }
-  return currency ? { amount: total.toString(), currency } : null;
+  return currency ? { amount: total, currency } : null;
 }
 
 export function multiplyMoney(value: Money, quantity: number): Money {
-  return { amount: (BigInt(value.amount) * BigInt(quantity)).toString(), currency: value.currency };
+  return { amount: value.amount * quantity, currency: value.currency };
 }
 
 const dateFormatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });

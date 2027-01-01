@@ -1,8 +1,7 @@
-import {errors} from '@flintpay/node';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Client,SdkError} from '@flintpay/node';
-import type {RequestOptions,Order,BuyerOrder,BuyerGiftCard,BuyerGiftCardTransaction,PaymentIntent,PaymentSourceSummary,PickupFulfillmentDetails} from '@flintpay/node';
+import {Flint,FlintError} from '@flintpay/sdk';
+import type {RequestOptions,Order,BuyerOrder,BuyerGiftCard,BuyerGiftCardTransaction,PaymentIntent,PaymentSourceSummary,PickupFulfillmentDetails} from '@flintpay/sdk';
 import {createApp} from '../../src/app.ts';
 import {IdentityStore} from '../../src/identity/index.ts';
 import {Store} from '../../src/store/db.ts';
@@ -14,11 +13,11 @@ async function harness(api:unknown,appConfig=config,realRendering=false){
   const user=await identity.createUser('Example','buyer@example.invalid','example password');identity.bind(user.user_id,'sandbox_example','cus_example',user.email);
   identity.saveVault({user_id:user.user_id,sandbox_id:'sandbox_example',customer_session_id:'session_example',secret:'example customer authority',refresh_token:'example refresh authority',expires_at:Date.now()+3600000,refresh_expires_at:Date.now()+86400000});
   const session=identity.createSession(user.user_id);let rendered:unknown;
-  const {app}=createApp({config:appConfig,client:api as Client,identity,store,preflight:{sandboxId:'sandbox_example',merchantId:'mer_example',cards:'ready',setupNeeded:false,capabilities:null,support:{}},render:realRendering?undefined:async(pageId,context)=>{rendered={pageId,...context};return '<!doctype html><title>Local renderer boundary</title>';},paymentDelay:async()=>{}});
+  const {app}=createApp({config:appConfig,client:api as Flint,identity,store,preflight:{sandboxId:'sandbox_example',merchantId:'mer_example',cards:'ready',setupNeeded:false,capabilities:null,support:{}},render:realRendering?undefined:async(pageId,context)=>{rendered={pageId,...context};return '<!doctype html><title>Local renderer boundary</title>';},paymentDelay:async()=>{}});
   const headers={Cookie:`${config.cookieName}=${session.token}`,Origin:config.appOrigin,'X-CSRF-Token':session.session.csrf_token,'Content-Type':'application/json'};
   return {app,identity,store,user,session,headers,rendered:()=>rendered,close:()=>{store.close();identity.close();}};
 }
-const credentialRejected=()=>new errors.AuthenticationError('Session rejected',{outcome:'response',retryAllowed:false,...({status:401,headers:{},attempts:1,durationMs:0}),code:'INVALID_CREDENTIAL',details:({type:'authentication_error',code:'INVALID_CREDENTIAL',message:'Session rejected',doc_url:'https://developers.withflintpay.com/docs/errors#invalid_credential',error_source:'integration',remediation:null,request_id:`req_${'0'.repeat(26)}`,details:[{code:'INVALID_CREDENTIAL',message:'Session rejected',reason:'unknown'}]} as any)?.details??[],param:({type:'authentication_error',code:'INVALID_CREDENTIAL',message:'Session rejected',doc_url:'https://developers.withflintpay.com/docs/errors#invalid_credential',error_source:'integration',remediation:null,request_id:`req_${'0'.repeat(26)}`,details:[{code:'INVALID_CREDENTIAL',message:'Session rejected',reason:'unknown'}]} as any)?.param,remediation:({type:'authentication_error',code:'INVALID_CREDENTIAL',message:'Session rejected',doc_url:'https://developers.withflintpay.com/docs/errors#invalid_credential',error_source:'integration',remediation:null,request_id:`req_${'0'.repeat(26)}`,details:[{code:'INVALID_CREDENTIAL',message:'Session rejected',reason:'unknown'}]} as any)?.remediation,body:{type:'authentication_error',code:'INVALID_CREDENTIAL',message:'Session rejected',doc_url:'https://developers.withflintpay.com/docs/errors#invalid_credential',error_source:'integration',remediation:null,request_id:`req_${'0'.repeat(26)}`,details:[{code:'INVALID_CREDENTIAL',message:'Session rejected',reason:'unknown'}]}});
+const credentialRejected=()=>new FlintError('Session rejected',{status:401,code:'INVALID_CREDENTIAL',outcome:'not_applied',retry:'none',error:{details:[{reason:'unknown'}]}});
 test('health exposes configured source identity and process start without inventing a build',async()=>{
   const sha='a'.repeat(40),build=readConfig({FLINT_API_KEY:'flint_test_PLACEHOLDER',FLINT_API_BASE_URL:config.apiBaseUrl,APP_ORIGIN:config.appOrigin,PORT:'4200',BUILD_SHA:sha,BUILD_ARTIFACT_ID:sha+':headless/account'});
   for(const configured of [config,build]){
@@ -40,7 +39,7 @@ test('concurrent retry requests with the same nonce or no nonce return one journ
     const retry={subscription_payment_retry_id:'retry_example',subscription_id:'sub_example',status:'pending'};
     const h=await harness({me:{
       getSubscription:async()=>{if(++reads===2)releaseReads();return {subscription_id:'sub_example',buyer_actions:[{kind:'retry_payment',is_available:true}]};},
-      createSubscriptionPaymentRetry:async(id:string,body:unknown,options:RequestOptions)=>{assert.equal(id,'sub_example');assert.deepEqual(body,{});assert.equal(options.customerToken,'example customer authority');assert.equal(options.apiKey,undefined);assert.ok(options.idempotencyKey);writes++;await bothRead;return retry;},
+      createSubscriptionPaymentRetry:async(id:string,body:unknown,options:RequestOptions)=>{assert.equal(id,'sub_example');assert.deepEqual(body,{});assert.equal(options.token,'example customer authority');assert.ok(options.idempotencyKey);writes++;await bothRead;return retry;},
     }});try{
       const headers={...h.headers,...(nonce?{'X-Action-ID':nonce}:{})};
       const responses=await Promise.all([1,2].map(()=>h.app.request('/subscriptions/sub_example/retry-payment',{method:'POST',headers,body:'{}'})));
@@ -57,9 +56,9 @@ test('concurrent distinct retry nonces reach the API with independent keys and p
   const h=await harness({me:{
     getSubscription:async()=>{if(++reads===2)releaseReads();return {subscription_id:'sub_example',buyer_actions:[{kind:'retry_payment',is_available:true}]};},
     createSubscriptionPaymentRetry:async(id:string,body:unknown,options:RequestOptions)=>{
-      assert.equal(id,'sub_example');assert.deepEqual(body,{});assert.equal(options.customerToken,'example customer authority');assert.equal(options.apiKey,undefined);keys.push(options.idempotencyKey!);
+      assert.equal(id,'sub_example');assert.deepEqual(body,{});assert.equal(options.token,'example customer authority');keys.push(options.idempotencyKey!);
       if(keys.length===1){await bothRead;return retry;}
-      throw new errors.ApiError('Synthetic retry in progress',{outcome:'response',retryAllowed:false,...({status:409,headers:{},attempts:1,durationMs:1}),code:'SUBSCRIPTION_PAYMENT_RETRY_IN_PROGRESS'});
+      throw new FlintError('Synthetic retry in progress',{status:409,code:'SUBSCRIPTION_PAYMENT_RETRY_IN_PROGRESS',outcome:'not_applied',retry:'none'});
     },
   }});try{
     const responses=await Promise.all(['retry-primary','retry-competing'].map(action=>h.app.request('/subscriptions/sub_example/retry-payment',{method:'POST',headers:{...h.headers,'X-Action-ID':action},body:'{}'})));
@@ -126,12 +125,12 @@ test('sign-in accepts only session-ended query notices and preserves existing fl
 });
 test('published buyer SDK data reaches gift history and order summaries through customer-only transports',async()=>{
   const giftId=`gc_${'0'.repeat(26)}`,orderId=`ord_${'0'.repeat(26)}`;
-  const money={amount:'2000' as const,currency:'USD'},zero={amount:'0' as const,currency:'USD'},postedAt='2026-01-02T12:00:00Z';
-  const transaction={gift_card_id:giftId,gift_card_transaction_id:'gct_example',transaction_type:'redeem',posted_at:'2026-01-02T12:00:00Z',sequence:2,amount_money:{amount:'-500',currency:'USD'},balance_before_money:{amount:'2500',currency:'USD'},balance_after_money:money} satisfies BuyerGiftCardTransaction;
+  const money={amount:2000 as const,currency:'USD'},zero={amount:0 as const,currency:'USD'},postedAt='2026-01-02T12:00:00Z';
+  const transaction={gift_card_id:giftId,gift_card_transaction_id:'gct_example',transaction_type:'redeem',posted_at:'2026-01-02T12:00:00Z',sequence:2,amount_money:{amount:-500,currency:'USD'},balance_before_money:{amount:2500,currency:'USD'},balance_after_money:money} satisfies BuyerGiftCardTransaction;
   const source={type:'card',card:{brand:'visa',last4:'4242',country:'US',funding:'credit'}} satisfies PaymentSourceSummary;
   const pickup={location_name:'Example Store',address:{line1:'123 Example Street',city:'Example City',state:'NY',postal_code:'10001',country:'US'},instructions:'Collect at the counter.',ready_at:'2026-01-02T12:00:00Z',window_start_at:'2026-01-02T12:00:00Z',window_end_at:'2026-01-02T13:00:00Z',timezone:'America/New_York'} satisfies PickupFulfillmentDetails;
   const giftCard={gift_card_id:giftId,merchant_id:'mer_example',status:'active',currency:'USD',last4:'MPLE',balance_money:money,available_money:money,reserved_money:zero,created_at:postedAt,updated_at:postedAt,last_loaded_at:postedAt,last_redeemed_at:postedAt,can_remove:true,version:1} satisfies BuyerGiftCard;
-  const paidOrder={has_unshipped_quantity:false,is_on_payment_terms:false,loyalty:null,placed_on_account_at:null,merchant_id:'mer_example',created_at:'2000-01-01T00:00:00Z',deferred_promotions:[],invoice_id:null,paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,buyer_actions:[],updated_at:'2000-01-01T00:00:00Z',order_id:orderId,status:'closed',payment_status:'paid',refund_status:'none',line_items:[],charges:[],checkout_session_ids:[],discounts:[],fulfillments:[],gift_card_settlements:[],gift_card_tender_enabled:false,gift_cards:[],governing_delivery_selection_id:null,payment_intent_ids:[],refund_ids:[],return_credit_settlements:[],tips:[],version:1,pricing_amounts:{total_money:money,subtotal_money:money,charge_money:zero,discount_money:zero,requested_tip_money:zero,tax_money:zero,additive_tax_money:zero,inclusive_tax_money:zero},settlement_amounts:{dispute_lost_money:{amount:'0',currency:'USD'},disputed_money:{amount:'0',currency:'USD'},overpaid_money:{amount:'0',currency:'USD'},released_money:{amount:'0',currency:'USD'},removed_money:{amount:'0',currency:'USD'},written_off_money:zero,net_collected_money:money,outstanding_money:zero,paid_money:money,refunded_money:zero,settled_tip_money:zero},tax:{enabled:false,mode:'external',status:'not_required'}} satisfies BuyerOrder;
+  const paidOrder={has_unshipped_quantity:false,is_on_payment_terms:false,loyalty:null,placed_on_account_at:null,merchant_id:'mer_example',created_at:'2000-01-01T00:00:00Z',deferred_promotions:[],invoice_id:null,paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,buyer_actions:[],updated_at:'2000-01-01T00:00:00Z',order_id:orderId,status:'closed',payment_status:'paid',refund_status:'none',line_items:[],charges:[],checkout_session_ids:[],discounts:[],fulfillments:[],gift_card_settlements:[],gift_card_tender_enabled:false,gift_cards:[],governing_delivery_selection_id:null,payment_intent_ids:[],refund_ids:[],return_credit_settlements:[],tips:[],version:1,pricing_amounts:{total_money:money,subtotal_money:money,charge_money:zero,discount_money:zero,requested_tip_money:zero,tax_money:zero,additive_tax_money:zero,inclusive_tax_money:zero},settlement_amounts:{dispute_lost_money:{amount:0,currency:'USD'},disputed_money:{amount:0,currency:'USD'},overpaid_money:{amount:0,currency:'USD'},released_money:{amount:0,currency:'USD'},removed_money:{amount:0,currency:'USD'},written_off_money:zero,net_collected_money:money,outstanding_money:zero,paid_money:money,refunded_money:zero,settled_tip_money:zero},tax:{enabled:false,mode:'external',status:'not_required'}} satisfies BuyerOrder;
   const payment={idempotency_key:null,origin:'flint',customer_presence:'present',refund_expires_at:null,statement_descriptor:null,payment_intent_id:'intent_example',status:'succeeded',amount_money:money,payment_source:source,payment_flow:'checkout',payment_options:['card'],last_payment_error:null,risk:null,support_reference:'EXAMPLE',metadata:{},supported_actions:[],version:1} satisfies PaymentIntent;
   const replies:Record<string,unknown>={
     [`/v1/me/gift-cards/${giftId}`]:{data:giftCard},
@@ -142,7 +141,7 @@ test('published buyer SDK data reaches gift history and order summaries through 
     '/v1/me/refunds':{data:[]},'/v1/me/shipments':{data:[]},'/v1/me/packages':{data:[]},'/v1/me/fulfillment-events':{data:[]}
   };
   const requests:URL[]=[];
-  const client=new Client({baseUrl:config.apiBaseUrl,maxAttempts:1,transport:async(input,init)=>{
+  const client=new Flint({baseUrl:config.apiBaseUrl,maxRetries:0,fetch: async(input,init)=>{
     const url=new URL(String(input)),headers=new Headers(init?.headers);requests.push(url);
     assert.equal(headers.get('Authorization'),'Bearer example customer authority');assert.equal(headers.get('X-API-Key'),null);assert.equal(headers.get('X-Checkout-Session-ID'),null);assert.equal(headers.get('X-Checkout-Session-Secret'),null);
     assert.ok(Object.hasOwn(replies,url.pathname),url.pathname);
@@ -156,15 +155,15 @@ test('published buyer SDK data reaches gift history and order summaries through 
     assert.equal(order.data.payments.status,'ok');assert.deepEqual(order.data.payments.value[0]?.payment_source,source);assert.equal(order.data.fulfillments.status,'ok');assert.deepEqual(order.data.fulfillments.value[0]?.pickup_details,pickup);
     assert.equal(requests.length,Object.keys(replies).length);
     for(const request of requests.filter(url=>!url.pathname.includes('/gift-card')&&!url.pathname.includes('/orders/')))assert.equal(request.searchParams.get('order_id'),orderId);
-  }finally{h.close();await client.close();}
+  }finally{h.close();}
 });
 test('list envelopes are composed and customer reads carry no merchant or checkout authority',async()=>{
-  const seen:RequestOptions[]=[];const money={amount:'1000',currency:'USD'};
+  const seen:RequestOptions[]=[];const money={amount:1000,currency:'USD'};
   const order={order_id:'ord_example',order_number:'EXAMPLE',buyer_actions:[],payment_status:'paid',pricing_amounts:{total_money:money},metadata:{private:'private'},checkout_session_ids:['session_example']} as unknown as Order;
   const h=await harness({me:{listOrders:async(_params:unknown,options:RequestOptions)=>{seen.push(options);return {data:[order],next_page_token:'example-page'};}}});try{
     const response=await h.app.request('/orders',{headers:{Cookie:h.headers.Cookie}});assert.equal(response.status,200);
     const context=h.rendered() as {data:{orders:{value:{items:Order[];next_page_token:string}}}};assert.equal(context.data.orders.value.next_page_token,'example-page');assert.equal(context.data.orders.value.items[0]?.order_id,'ord_example');assert.equal('metadata'in context.data.orders.value.items[0]!,false);
-    assert.equal(seen[0]?.customerToken,'example customer authority');assert.equal(seen[0]?.apiKey,undefined);assert.equal(seen[0]?.authMode,undefined);
+    assert.equal(seen[0]?.token,'example customer authority');
     assert.equal(response.headers.get('Cache-Control'),'no-store');assert.ok(response.headers.get('Content-Security-Policy')?.includes("frame-ancestors 'none'"));
   }finally{h.close();}
 });
@@ -175,7 +174,7 @@ test('public preference lookup requires Origin but works without login and exclu
   }finally{h.close();}
 });
 test('invoice PDF is forwarded as binary after ownership verification',async()=>{
-  const bytes=new Uint8Array([37,80,68,70,45,255]);const h=await harness({me:{getInvoice:async()=>({invoice_id:'inv_example'}),getInvoicePDF:async()=>({data:bytes})}});try{
+  const bytes=new Uint8Array([37,80,68,70,45,255]);const h=await harness({me:{getInvoice:async()=>({invoice_id:'inv_example'}),getInvoicePDF:async()=>new Blob([bytes])}});try{
     const response=await h.app.request('/invoices/inv_example/pdf',{headers:{Cookie:h.headers.Cookie}});assert.equal(response.headers.get('Content-Type'),'application/pdf');assert.match(response.headers.get('Content-Disposition')!,/attachment/);assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);
   }finally{h.close();}
 });
@@ -212,8 +211,8 @@ test('confirmed email changes replace revoked authority, rotate the proving brow
   const h=await harness({
     me:{
       createEmailChangeRequest:async()=>emailRequest,
-      confirmEmailChangeRequest:async(_id:string,body:unknown,options:RequestOptions)=>{assert.deepEqual(body,{new_email_code:'654321',current_email_code:'123456'});assert.equal(options.customerToken,oldAuthority);revoked=true;return {...emailRequest,confirmed_at:'2000-01-01T00:00:00Z'};},
-      get:async(_body:unknown,options:RequestOptions)=>{assert.ok(revoked);assert.equal(options.customerToken,newAuthority);assert.equal(options.apiKey,undefined);return {customer_id:'cus_example',email:newEmail,name:'Example'};}
+      confirmEmailChangeRequest:async(_id:string,body:unknown,options:RequestOptions)=>{assert.deepEqual(body,{new_email_code:'654321',current_email_code:'123456'});assert.equal(options.token,oldAuthority);revoked=true;return {...emailRequest,confirmed_at:'2000-01-01T00:00:00Z'};},
+      get:async(_body:unknown,options:RequestOptions)=>{assert.ok(revoked);assert.equal(options.token,newAuthority);return {customer_id:'cus_example',email:newEmail,name:'Example'};}
     },
     customerSessions:{
       create:async(body:unknown,options:RequestOptions)=>{assert.ok(revoked);assert.deepEqual(body,{customer_id:'cus_example',expires_in_seconds:config.sessionTtl});assert.ok(options.idempotencyKey);keys.push(options.idempotencyKey!);return {supported_actions:[],customer_id:'cus_example',customer_session_id:'new_session_example',secret:newAuthority,refresh_token:'new example refresh',expires_at:new Date(Date.now()+3600000).toISOString(),refresh_token_expires_at:new Date(Date.now()+86400000).toISOString()};},
@@ -242,8 +241,8 @@ test('an old profile 404 waits for email-confirmation replacement creation witho
   const emailRequest={email_change_request_id:'email_change_example',customer_id:'cus_example',new_email:newEmail,confirmed_at:null,current_email_confirmation_required:true,created_at:new Date().toISOString(),expires_at:new Date(Date.now()+3600000).toISOString()};
   const h=await harness({
     me:{createEmailChangeRequest:async()=>emailRequest,confirmEmailChangeRequest:async()=>({...emailRequest,confirmed_at:'2000-01-01T00:00:00Z'}),get:async(_body:unknown,options:RequestOptions)=>{
-      if(options.customerToken==='example customer authority'){startOld();await oldReleased;throw credentialRejected();}
-      assert.equal(options.customerToken,newAuthority);return {customer_id:'cus_example',email:newEmail};
+      if(options.token==='example customer authority'){startOld();await oldReleased;throw credentialRejected();}
+      assert.equal(options.token,newAuthority);return {customer_id:'cus_example',email:newEmail};
     }},
     customerSessions:{create:async()=>{startCreate();await createReleased;return {supported_actions:[],customer_id:'cus_example',customer_session_id:'replacement_session_example',secret:newAuthority,refresh_token:'replacement example refresh',expires_at:new Date(Date.now()+3600000).toISOString(),refresh_token_expires_at:new Date(Date.now()+86400000).toISOString()};}}
   });try{
@@ -268,8 +267,8 @@ test('recipient save passes only the validated proof through the buyer bridge an
   const grant='gcg_'+'0'.repeat(26),token='synthetic recipient proof';let writes=0;
   const h=await harness({me:{saveGiftCard:async(body:unknown,options:RequestOptions)=>{
     writes++;assert.deepEqual(body,{credential_type:'recipient_access',grant_id:grant,recipient_access_token:token});
-    assert.equal(options.customerToken,'example customer authority');assert.equal(options.apiKey,undefined);assert.equal(options.authMode,undefined);assert.ok(options.idempotencyKey);
-    return {gift_card_id:'gfc_example',status:'active',available_money:{amount:'2500',currency:'USD'},grant_id:grant,recipient_access_token:token};
+    assert.equal(options.token,'example customer authority');assert.ok(options.idempotencyKey);
+    return {gift_card_id:'gfc_example',status:'active',available_money:{amount:2500,currency:'USD'},grant_id:grant,recipient_access_token:token};
   }}});try{
     const response=await h.app.request('/gift-cards',{method:'POST',headers:h.headers,body:JSON.stringify({credential_type:'recipient_access',grant_id:grant,recipient_access_token:token,url:'https://checkout.example.invalid/gift-cards/'+grant+'?mode=test#token=synthetic',query:'mode=test'})});
     assert.equal(response.status,200);const body=await response.text();assert.equal(body.includes(token),false);assert.equal(body.includes(grant),false);assert.equal(body.includes('checkout.example.invalid'),false);assert.equal(writes,1);assert.equal(h.rendered(),undefined);

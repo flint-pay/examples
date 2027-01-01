@@ -17,7 +17,7 @@ registerHooks({
 const { CheckoutController } = await import('../../src/components/checkout/controller.ts');
 const { message } = await import('../../src/shared/copy.ts');
 
-const usd = (amount: string) => ({ amount, currency: 'USD' });
+const usd=(amount:number)=>({amount, currency: 'USD' });
 const FUTURE = '2099-01-01T00:00:00Z';
 const PAST = '2000-01-01T00:00:00Z';
 const urlAction = (expiresAt = FUTURE) => ({ type: 'url' as const, url: 'https://hosted.example.test/pa_1', expiresAt });
@@ -25,7 +25,7 @@ const urlAction = (expiresAt = FUTURE) => ({ type: 'url' as const, url: 'https:/
 function checkoutState(affirm = false): any {
   return {
     session: { status: 'open' },
-    order: { settlement_amounts: { outstanding_money: usd('1000') }, payment_intents: [{ payment_intent_id: 'pi_1', payment_source: { type: affirm ? 'affirm' : 'card' } }] },
+    order: { settlement_amounts: { outstanding_money: usd(1000) }, payment_intents: [{ payment_intent_id: 'pi_1', payment_source: { type: affirm ? 'affirm' : 'card' } }] },
     attempt: { status: 'requires_action', payment_intents: [{ payment_intent_id: 'pi_1', status: 'requires_action' }], pending_actions: [{ pending_action_id: 'pa_1' }] },
   };
 }

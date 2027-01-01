@@ -1,8 +1,8 @@
 // @ts-check
 // Pure money helpers shared by the server views and the browser. Amounts are
-// exact integer strings in minor units; no float arithmetic touches them.
+// exact integers in minor units.
 
-/** @typedef {{ amount: string, currency: string }} Money */
+/** @typedef {{ amount: number, currency: string }} Money */
 
 /** @type {Map<string, Intl.NumberFormat>} */
 const formatters = new Map();
@@ -18,23 +18,16 @@ function formatterFor(currency) {
 }
 
 /**
- * @param {string} amount
+ * @param {number} amount
  * @param {string} currency
  */
 export function minorToDecimal(amount, currency) {
   const digits = formatterFor(currency).resolvedOptions().maximumFractionDigits ?? 2;
-  /** @type {bigint} */
-  let value;
-  try {
-    value = BigInt(amount);
-  } catch {
-    return '0';
-  }
-  const negative = value < 0n;
-  const text = (negative ? -value : value).toString().padStart(digits + 1, '0');
+  if (!Number.isSafeInteger(amount)) return '0';
+  const text = String(Math.abs(amount)).padStart(digits + 1, '0');
   const whole = text.slice(0, text.length - digits);
   const fraction = digits === 0 ? '' : `.${text.slice(text.length - digits)}`;
-  return `${negative ? '-' : ''}${whole}${fraction}`;
+  return `${amount < 0 ? '-' : ''}${whole}${fraction}`;
 }
 
 /** @param {Money | null | undefined} money */
@@ -46,22 +39,12 @@ export function formatMoney(money) {
 
 /** @param {Money | null | undefined} money */
 export function isZero(money) {
-  if (!money) return false;
-  try {
-    return BigInt(money.amount) === 0n;
-  } catch {
-    return false;
-  }
+  return !!money && money.amount === 0;
 }
 
 /** @param {Money | null | undefined} money */
 export function isPositive(money) {
-  if (!money) return false;
-  try {
-    return BigInt(money.amount) > 0n;
-  } catch {
-    return false;
-  }
+  return !!money && money.amount > 0;
 }
 
 /**

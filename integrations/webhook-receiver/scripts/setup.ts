@@ -1,11 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import type { Client, WebhookEndpoint } from '@flintpay/node';
+import type { Flint, WebhookEndpoint, UpdateWebhookEndpointRequest } from '@flintpay/sdk';
 import { readConfig } from '../src/config.ts';
 import type { Config } from '../src/config.ts';
-import { createAuth, createClient, describeError, preflight } from '../src/flint.ts';
-import type { Auth } from '../src/flint.ts';
+import { createClient, describeError, preflight } from '../src/flint.ts';
 import { handledEventTypes } from '../src/events.ts';
 import { updateEnvFile } from '../src/env-file.ts';
 
@@ -14,7 +13,7 @@ const DESCRIPTION = 'Flint examples webhook receiver';
 
 export type Step =
   | { kind: 'create'; url: string; events: string[] }
-  | { kind: 'update'; changes: { url?: string; enabled_events?: string[]; status?: 'active'; expected_version?: number } }
+  | { kind: 'update'; changes: UpdateWebhookEndpointRequest }
   | { kind: 'rotate' }
   | { kind: 'save_endpoint_id' }
   | { kind: 'needs_secret' };
@@ -27,14 +26,13 @@ export function planSetup(input: { endpoint?: WebhookEndpoint; url: string; save
   const { endpoint, url } = input;
   if (!endpoint) return [{ kind: 'create', url, events: [...handledEventTypes] }];
   const steps: Step[] = [];
-  const changes: { url?: string; enabled_events?: string[]; status?: 'active'; expected_version?: number } = {};
+  const changes: { url?: string; status?: 'active' } = {};
   if (endpoint.url !== url) changes.url = url;
   // A wildcard means every event. Otherwise add the types this app handles.
   const missing = handledEventTypes.filter((type) => !endpoint.enabled_events.includes('*') && !endpoint.enabled_events.includes(type));
-  if (missing.length) changes.enabled_events = [...endpoint.enabled_events, ...missing];
   if (endpoint.status !== 'active') changes.status = 'active';
-  if (changes.enabled_events) changes.expected_version = endpoint.version;
-  if (Object.keys(changes).length) steps.push({ kind: 'update', changes });
+  if (missing.length) steps.push({ kind: 'update', changes: { ...changes, enabled_events: [...endpoint.enabled_events, ...missing], expected_version: endpoint.version } });
+  else if (Object.keys(changes).length) steps.push({ kind: 'update', changes });
   const known = input.savedEndpointId === endpoint.webhook_endpoint_id;
   if (!known) steps.push({ kind: 'save_endpoint_id' });
   // Flint shows a secret only when the endpoint is created. A secret in .env for another endpoint, or from
@@ -58,9 +56,9 @@ function describe(step: Step, endpoint?: WebhookEndpoint): string {
 const createKey = (sandboxId: string, url: string) =>
   `examples-webhook-receiver-${sandboxId}-${createHash('sha256').update(url).digest('hex').slice(0, 16)}-v1`;
 
-async function findEndpoint(client: Client, auth: Auth, config: Config): Promise<WebhookEndpoint | undefined> {
-  if (config.endpointId) return client.webhookEndpoints.get(config.endpointId, {}, auth.merchant());
-  for await (const endpoint of client.webhookEndpoints.listItems({ page_size: 100 }, auth.merchant())) {
+async function findEndpoint(client: Flint, config: Config): Promise<WebhookEndpoint | undefined> {
+  if (config.endpointId) return client.webhookEndpoints.get(config.endpointId);
+  for await (const endpoint of client.webhookEndpoints.list({ page_size: 100 })) {
     if (endpoint.url === config.webhookUrl) return endpoint;
   }
   return undefined;
@@ -78,10 +76,9 @@ async function main() {
       `  flint listen --forward-to http://localhost:${config.port}/webhooks/flint`,
     ].join('\n'));
   }
-  const client = createClient(config.apiBaseUrl, config.sandboxGuard);
-  const auth = createAuth(config.apiKey);
-  const { sandboxId } = await preflight(client, auth, config.sandboxGuard);
-  const endpoint = await findEndpoint(client, auth, config);
+  const client = createClient(config);
+  const { sandboxId } = await preflight(client, config.sandboxGuard);
+  const endpoint = await findEndpoint(client, config);
   const steps = planSetup({
     endpoint,
     url: config.webhookUrl,
@@ -106,14 +103,14 @@ async function main() {
     if (step.kind === 'create') {
       const created = await client.webhookEndpoints.create(
         { url: step.url, enabled_events: step.events, description: DESCRIPTION, status: 'active', signing_methods: ['hmac'] },
-        auth.merchant(createKey(sandboxId, step.url)),
+        { idempotencyKey: createKey(sandboxId, step.url), maxRetries: 0 },
       );
       if (!created.secret) throw new Error(`Endpoint ${created.webhook_endpoint_id} was created, but no secret was returned. Run again with --rotate-secret.`);
       endpointId = created.webhook_endpoint_id;
       updateEnvFile(ENV_PATH, { FLINT_WEBHOOK_ENDPOINT_ID: endpointId, FLINT_WEBHOOK_SECRET: created.secret, FLINT_WEBHOOK_PREVIOUS_SECRET: null });
       console.info(`Created endpoint ${endpointId}. Its ID and signing secret are in .env.`);
     } else if (step.kind === 'update') {
-      await client.webhookEndpoints.update(endpointId!, step.changes, auth.merchant(`examples-webhook-update-${randomUUID()}`));
+      await client.webhookEndpoints.update(endpointId!, step.changes, { idempotencyKey: `examples-webhook-update-${randomUUID()}`, maxRetries: 0 });
       console.info(`Updated endpoint ${endpointId}.`);
     } else if (step.kind === 'save_endpoint_id') {
       updateEnvFile(ENV_PATH, { FLINT_WEBHOOK_ENDPOINT_ID: endpointId! });
@@ -122,7 +119,7 @@ async function main() {
       // Keyed by the current secret: if the answer is lost, running again replays this rotation instead of starting another.
       const current = config.webhookSecrets[0];
       const key = current ? `examples-webhook-rotate-${createHash('sha256').update(current).digest('hex').slice(0, 24)}` : `examples-webhook-rotate-${randomUUID()}`;
-      const rotated = await client.webhookEndpoints.rotateSecret(endpointId!, {}, auth.merchant(key));
+      const rotated = await client.webhookEndpoints.rotateSecret(endpointId!, {}, { idempotencyKey: key, maxRetries: 0 });
       if (!rotated.secret) throw new Error('Rotation returned no signing secret. The saved secret was kept.');
       updateEnvFile(ENV_PATH, { FLINT_WEBHOOK_SECRET: rotated.secret, FLINT_WEBHOOK_PREVIOUS_SECRET: current ?? null });
       console.info('Rotated the signing secret and saved it to .env. Remove FLINT_WEBHOOK_PREVIOUS_SECRET after 24 hours.');

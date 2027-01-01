@@ -4,7 +4,7 @@ For new projects, choose a [standalone repository](README.md). The four copies h
 
 ## Before you start
 
-- The server examples use the `@flintpay/node` 9.0.0-beta.2 SDK, pinned to an exact version, and every example pins the same one. Beta means method and field names can still change.
+- The server examples pin `@flintpay/sdk` to `10.0.0-beta.1`.
 - Every example runs in test mode only. Use a sandbox test key (`flint_test_...`) and Stripe test cards. The apps refuse live keys, and no money moves.
 - Each example needs a Flint sandbox with payments set up. The `README.md` in each example lists its requirements, the sandbox settings it changes, and the capabilities it can use. An example that needs something your sandbox does not have, such as ACH debit or Affirm, says so and stays usable without it.
 - Node.js 24 or later.
@@ -51,7 +51,7 @@ The `Run` column above shows the exact command for each example. Setup changes s
 
 ## Status
 
-The examples are in beta. The acceptance harness in `headless/e2e` is built to test them against Flint's staging environment, and it has not yet been run against a sandbox. Local checks and unit tests do not count as acceptance. A scenario that needs something the sandbox cannot provide, such as an inbox for emailed codes, is reported as blocked, not passed. Check the latest workflow run for current results instead of relying on this file.
+The acceptance harness in `headless/e2e` is built to test them against Flint's staging environment, and it has not yet been run against a sandbox. Local checks and unit tests do not count as acceptance. A scenario that needs something the sandbox cannot provide, such as an inbox for emailed codes, is reported as blocked, not passed. Check the latest workflow run for current results instead of relying on this file.
 
 ## Checks
 

@@ -1,9 +1,8 @@
-import {errors} from '@flintpay/node';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {Client,SdkError} from '@flintpay/node';
-import type {Order} from '@flintpay/node';
+import {Flint,FlintError} from '@flintpay/sdk';
+import type {Order} from '@flintpay/sdk';
 import {Checkouts} from '../../src/flint/checkouts.ts';
 import type {MutationContext} from '../../src/flint/checkouts.ts';
 import {createAuth} from '../../src/flint/auth.ts';
@@ -28,7 +27,7 @@ function fixture(){
 
 test('wrong SMS checks reject their attempts so a changed code can confirm under a fresh key',async()=>{
   const f=fixture();
-  const client=new Client({baseUrl:'https://sdk.example.invalid',maxAttempts:1,transport:async(input,init)=>{
+  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch: async(input,init)=>{
     const request=new Request(input,init),body=await request.json() as {code:string};
     const wrong=body.code==='000000';
     const answer=wrong?flintErrorBody(400,'INVALID_REQUEST',{param:'code',code:'INVALID_VALUE'}):flintErrorBody(503,'SERVICE_UNAVAILABLE');
@@ -41,7 +40,7 @@ test('wrong SMS checks reject their attempts so a changed code can confirm under
     return client.checkoutSessions.confirmCustomerVerification(record.checkout_session_id!,context.customer_verification_id!,{code},auth.checkout(record,key));
   });
   try{
-    await assert.rejects(()=>confirm('000000'),error=>error instanceof SdkError&&error.outcome==='response'&&error.status===400&&condition(error,'verification')==='CUSTOMER_VERIFICATION_CODE_INVALID');
+    await assert.rejects(()=>confirm('000000'),error=>error instanceof FlintError&&error.outcome==='not_applied'&&error.status===400&&condition(error,'verification')==='CUSTOMER_VERIFICATION_CODE_INVALID');
     assert.equal(f.actions()[0]?.status,'rejected');assert.deepEqual(f.savedVerification(),f.verification);
     assert.equal(await confirm('123456'),'confirmed');
     assert.deepEqual(f.actions().map(action=>action.status),['rejected','succeeded']);
@@ -50,13 +49,13 @@ test('wrong SMS checks reject their attempts so a changed code can confirm under
   }finally{f.close();}
 });
 
-const response=(status:number,code:string,kind:string='server',outcome:SdkError['outcome']='response')=>new errors.ApiError('Fixture uncertain response',{outcome:outcome,retryAllowed:true,...({status,headers:{},attempts:1,durationMs:1}),code:code});
+const response=(status:number,code:string,kind:string='server',outcome:FlintError['outcome']='unknown')=>new FlintError('Fixture uncertain response',{status,code,outcome,retry:'same_request'});
 for(const [label,kind,error] of [
   ['another mutation with the unavailable response','checkout_verification',response(503,'SERVICE_UNAVAILABLE')],
   ['a 503 response that says the outcome is unknown','checkout_verification_confirm',flintError(503,'SERVICE_UNAVAILABLE',{reason:'outcome_unknown'})],
   ['the unavailable code with another 5xx status','checkout_verification_confirm',response(500,'SERVICE_UNAVAILABLE')],
   ['an unknown outcome with the unavailable code','checkout_verification_confirm',response(503,'SERVICE_UNAVAILABLE','server','unknown')],
-  ['a transport failure','checkout_verification_confirm',new errors.ConnectionError('Fixture lost response',{outcome:'unknown',retryAllowed:true})],
+  ['a transport failure','checkout_verification_confirm',new FlintError('Fixture lost response',{code:'connection_error',outcome:'unknown',retry:'same_request'})],
   ['a protocol failure with response metadata','checkout_verification_confirm',response(503,'SERVICE_UNAVAILABLE','protocol')],
   ['an idempotency operation still in progress','checkout_verification_confirm',response(409,'IDEMPOTENCY_KEY_IN_PROGRESS','conflict')],
 ] as const)test(`${label} keeps changed input fenced and replays the original key and context`,async()=>{

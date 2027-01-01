@@ -151,7 +151,7 @@ function payLabel(state: CheckoutState): string {
 function SubscriptionTerms({ state }: { state: CheckoutState }) {
   const terms = state.session.subscription_terms;
   if (state.kind !== 'subscription' || !terms) return null;
-  const count = Number(terms.billing_interval_count);
+  const count = terms.billing_interval_count;
   const unit = intervalUnit(terms.billing_interval, count);
   const total = formatMoney(terms.recurring_total_money);
   const parts = [

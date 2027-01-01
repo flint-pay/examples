@@ -175,14 +175,14 @@ async function run(root, boot) {
       const node = document.querySelector(selector);
       if (node instanceof HTMLElement) {
         node.textContent = money(amount);
-        node.dataset.amountMinor = amount.amount;
+        node.dataset.amountMinor = String(amount.amount);
         node.dataset.currency = amount.currency;
       }
     }
     for (const node of document.querySelectorAll('.pay-summary summary .money')) {
       if (node instanceof HTMLElement) {
         node.textContent = money(amount);
-        node.dataset.amountMinor = amount.amount;
+        node.dataset.amountMinor = String(amount.amount);
         node.dataset.currency = amount.currency;
       }
     }
@@ -361,7 +361,7 @@ async function run(root, boot) {
         const paid = legs.filter((leg) => leg.status === 'succeeded');
         const failed = legs.filter((leg) => leg.status === 'failed');
         const sum = (/** @type {any[]} */ items) =>
-          items.length ? { amount: String(items.reduce((total, leg) => total + BigInt(leg.amount_money.amount), 0n)), currency: items[0].amount_money.currency } : null;
+          items.length ? { amount: items.reduce((total, leg) => total + leg.amount_money.amount, 0), currency: items[0].amount_money.currency } : null;
         const lines = [];
         const paidSum = sum(paid);
         const failedSum = sum(failed);

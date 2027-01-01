@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { copy, fill } from '@/shared/copy.ts';
-import { planBilling, plain } from '@/shared/catalog.ts';
+import { planBilling } from '@/shared/catalog.ts';
 import type { PlanItem } from '@/shared/types.ts';
 import { LocalError } from '@/server/flint/errors.ts';
 import { pageVisitor } from '@/server/session.ts';
@@ -17,7 +17,7 @@ export default async function SubscribePage({ params }: Props) {
   let item: PlanItem | null = null;
   let failed = false;
   try {
-    item = plain<PlanItem>(await rt.catalog.plan(slug));
+    item = await rt.catalog.plan(slug);
   } catch (error) {
     if (!(error instanceof LocalError && error.code === 'NOT_FOUND')) { console.error(error); failed = true; }
   }

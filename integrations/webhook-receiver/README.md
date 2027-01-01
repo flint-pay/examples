@@ -6,11 +6,11 @@ A small server that receives Flint webhooks the way a production integration sho
 
 The example acts on one event, `order.paid`, and records a fulfillment for the order. Replace that handler with your own work.
 
-This example uses `@flintpay/node` 9.0.0-beta.2, so names and shapes can still change. It runs in test mode only.
+This example uses `@flintpay/sdk` 10.0.0-beta.1. It runs in test mode only.
 
 ## What it shows
 
-- Signature verification with `client.verifyWebhook` on the original request bytes, with a previous secret accepted during a rotation.
+- Signature verification with `client.webhooks.verify` on the original request bytes, with a previous secret accepted during a rotation.
 - Deduplication on `webhook_event_id`. Flint sends the same ID on every retry and every resend, and the events API lists the same ID, so one primary key covers live deliveries and catch-up.
 - Verify, record, acknowledge. The response is sent after the event is committed to SQLite and before any work runs, well inside Flint's 10-second limit. Unhandled event types and test events still get a 2xx.
 - A handler that treats the event as a signal: it reads the order again and acts on what Flint returns now, so late, repeated, or out-of-order events do no harm.
@@ -106,8 +106,8 @@ events API ──catch-up──────────────────�
 ### Receiving
 
 1. The route reads the body as bytes. Nothing parses it first, because re-serialized JSON no longer matches the signature.
-2. `client.verifyWebhook` checks the signature, the timestamp (five minutes of tolerance), and the `webhook-id` header. A failure returns 400 and logs only the error code.
-3. The app checks that the body is a Flint event, that its `webhook_event_id` matches the `webhook-id` header, and that `mode` is `test`.
+2. `client.webhooks.verify` checks the signature, the timestamp (five minutes of tolerance), and the `webhook-id` header. Invalid signatures return 400. Failed event reads return 500.
+3. The app accepts only events with `mode` set to `test`.
 4. The event is inserted with `webhook_event_id` as the primary key. A second delivery of the same event changes nothing and gets `{"received": true, "duplicate": true}`.
 5. The app answers 200 after the insert commits. If the process stops before that, Flint delivers the event again.
 
@@ -185,7 +185,6 @@ This is starter code. Before you rely on it:
 
 ## Limitations
 
-- The SDK is a beta.
 - Only `order.paid` has a handler. Catch-up lists only the event types that have one.
 - Catch-up can't read events whose payload Flint no longer has. Keep the lookback within 14 days.
 - One server process is assumed. The leases also cover a second process using the same database file, but SQLite isn't meant for many writers.

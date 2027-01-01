@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
 import { readConfig } from './config.ts';
-import { createAuth, createClient, describeError, preflight } from './flint.ts';
+import { createClient, describeError, preflight } from './flint.ts';
 import { Inbox } from './inbox.ts';
 import { Worker } from './events.ts';
 import { catchUp, scheduleCatchUp } from './catch-up.ts';
@@ -11,17 +11,16 @@ async function main() {
   if (!config.webhookSecrets.length) {
     throw new Error('FLINT_WEBHOOK_SECRET is not set. Run npm run setup -- --apply, or copy the secret printed by flint listen.');
   }
-  const client = createClient(config.apiBaseUrl, config.sandboxGuard);
-  const auth = createAuth(config.apiKey);
-  const { sandboxId } = await preflight(client, auth, config.sandboxGuard);
+  const client = createClient(config);
+  const { sandboxId } = await preflight(client, config.sandboxGuard);
 
   const inbox = new Inbox(config.databasePath);
-  const worker = new Worker(inbox, { client, auth });
+  const worker = new Worker(inbox, client);
   const app = createApp({ client, inbox, secrets: config.webhookSecrets, onRecorded: () => worker.kick() });
   const server = serve({ fetch: app.fetch, port: config.port });
   worker.start();
   const stopCatchUp = scheduleCatchUp(
-    () => catchUp({ client, auth, inbox, endpointId: config.endpointId, lookbackHours: config.catchUpLookbackHours }),
+    () => catchUp({ client, inbox, endpointId: config.endpointId, lookbackHours: config.catchUpLookbackHours }),
     config.catchUpIntervalSeconds,
     () => worker.kick(),
   );

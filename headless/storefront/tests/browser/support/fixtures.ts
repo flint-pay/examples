@@ -3,10 +3,11 @@
 
 import type { CartData, CatalogItem, CheckoutState, HomeData, Money, Order, PlanItem } from '../../../src/views/types.ts';
 
-export const usd = (amount: number | string | bigint): Money => ({ amount: String(amount), currency: 'USD' });
+export const usd = (amount: number | string | bigint): Money => ({ amount: Number(amount), currency: 'USD' });
 
 const variant = (id: string, name: string | undefined, price: number) => ({
   variant_id: id,
+  selected_options: [],
   ...(name ? { name } : {}),
   is_available_for_sale: true,
   unit_price_money: usd(price),

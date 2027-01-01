@@ -1,8 +1,8 @@
 import {counter} from './security/money.ts';
 import 'server-only';
-import {SdkError,errors} from '@flintpay/node';
-import type {CreateCheckoutSessionCustomerVerificationRequestInput,CreateCustomerAddressRequestInput,DeliveryAddressRequestInput,OrderTaxLocationFullAddressRequestInput,UpdateCustomerAddressRequestInput} from '@flintpay/node';
-import {LocalError,condition,facts} from './flint/errors.ts';
+import {FlintError} from '@flintpay/sdk';
+import type {CreateCheckoutSessionCustomerVerificationRequest,CreateCustomerAddressRequest,DeliveryAddressInput,OrderTaxLocationFullAddressInput,UpdateCustomerAddressRequest} from '@flintpay/sdk';
+import {LocalError,condition} from './flint/errors.ts';
 import type {Quote,Details} from './flint/checkouts.ts';
 import {applyContact} from './flint/checkouts.ts';
 import {validProof} from './flint/gift-challenge.ts';
@@ -66,7 +66,7 @@ export const postVerification=job(async ctx=>{
   const address=confirming||!input.email?undefined:email(input.email);
   try{
     await checkouts.mutate(ref(ctx),'checkout_verification',{purpose,channel,email:address},async(record,key)=>{
-      const verified=await client.checkoutSessions.createCustomerVerification(record.checkout_session_id!,{purpose,channel,...(address?{email:address}:{})} as CreateCheckoutSessionCustomerVerificationRequestInput,auth.checkout(record,key));
+      const verified=await client.checkoutSessions.createCustomerVerification(record.checkout_session_id!,{purpose,channel,...(address?{email:address}:{})} as CreateCheckoutSessionCustomerVerificationRequest,auth.checkout(record,key));
       const details=checkouts.details(record);details.verification={customer_verification_id:verified.checkout_session_customer_verification_id,status:'code_sent',purpose,channel:verified.channel,email:verified.email,phone_last_digits:verified.phone_last_digits,...(address?{requested_email:address}:{})};checkouts.saveDetails(record,details);
     });
   }catch(error){throw verificationRefusal(error,{confirming,channel,purpose});}
@@ -74,8 +74,8 @@ export const postVerification=job(async ctx=>{
 
 /** Flint refuses a code request or a saved-card confirmation with shared codes; the channel and purpose tell the cases apart. */
 function verificationRefusal(error:unknown,{confirming,channel,purpose}:{confirming:boolean;channel:string;purpose:string}){
-  if(condition(error)!=='ACTION_NOT_ALLOWED')return error;
-  const reason=facts(error).reason;
+  if(!(error instanceof FlintError)||error.code!=='ACTION_NOT_ALLOWED')return error;
+  const reason=error.details[0]?.reason;
   if(purpose==='identify_customer'){
     // Flint offers this code only while the order has no customer and the credential acts for none.
     if(reason==='already_applied')return new LocalError('LOYALTY_SIGN_IN_REQUIRED',409);
@@ -165,7 +165,7 @@ async function loyaltyBuyerFor(ctx:RouteContext,record:CheckoutRecord){
 
 export const postDeliveryQuote=job(async ctx=>{
   const {client,auth,checkouts}=ctx.rt;const input=await ctx.body();
-  const destination:DeliveryAddressRequestInput=Object.fromEntries(Object.entries(asRecord(input.destination_address)).filter(([key])=>['line1','line2','city','state','postal_code','country'].includes(key)).map(([key,value])=>[key,text(value,200)]));
+  const destination:DeliveryAddressInput=Object.fromEntries(Object.entries(asRecord(input.destination_address)).filter(([key])=>['line1','line2','city','state','postal_code','country'].includes(key)).map(([key,value])=>[key,text(value,200)]));
   await checkouts.mutate(ref(ctx),'delivery_quote',{destination_address:destination},async(record,key,context)=>{
     const details=checkouts.details(record);const response=await client.deliveryQuotes.create({checkout_session_id:record.checkout_session_id!,expected_delivery_selection_id:context.delivery_selection_id,destination_address:destination},auth.checkout(record,key));
     details.delivery_quote=response as Quote;details.quote_input={destination_address:destination};details.quote_basis={selection_id:context.delivery_selection_id};
@@ -245,7 +245,7 @@ export const postBillingAddress=job(async ctx=>{
   const {client,auth,checkouts,payments,identity,store,preflight}=ctx.rt;
   const input=await ctx.body();const line1=text(input.line1,200),city=text(input.city,200),stateCode=text(input.state,2),postal_code=text(input.postal_code,200),country=text(input.country,2),line2=input.line2===undefined?'':text(input.line2,200);
   if(!line1||!city||!stateCode||!/^\d{5}(-\d{4})?$/.test(postal_code)||country!=='US')throw new LocalError('INVALID_INPUT');
-  const address:OrderTaxLocationFullAddressRequestInput={line1,city,state:stateCode,postal_code,country,...(line2?{line2}:{})};
+  const address:OrderTaxLocationFullAddressInput={line1,city,state:stateCode,postal_code,country,...(line2?{line2}:{})};
   await checkouts.mutate(ref(ctx),'tax_location',{address},async(record,key)=>{
     const session=await client.checkoutSessions.get(record.checkout_session_id!,undefined,auth.checkout(record));const order=await payments.read(record);const details=checkouts.details(record);
     if(session.delivery_selection_required||details.delivery_quote||details.delivery_selection||order.tax?.enabled!==true)throw new LocalError('INVALID_INPUT');
@@ -257,7 +257,7 @@ export const postBillingAddress=job(async ctx=>{
       if(previous||!sameBillingAddress(customer.billing_address,address)&&(!customer.billing_address&&!customer.shipping_address||ownedBilling)){
         // The customer's billing address is a copy of its default saved address: the first one is created as that default, and a correction replaces the saved address this checkout made.
         // Keep the original target and version when recovering a lost response.
-        type Saved={customer_id:string}&({create:CreateCustomerAddressRequestInput}|{customer_address_id:string;update:UpdateCustomerAddressRequestInput});
+        type Saved={customer_id:string}&({create:CreateCustomerAddressRequest}|{customer_address_id:string;update:UpdateCustomerAddressRequest});
         let update:Saved;
         if(previous?.body)update=JSON.parse(previous.body) as Saved;
         else if(ownedBilling){
@@ -302,10 +302,10 @@ export function postGiftCardRemove(giftCardId:(ctx:RouteContext)=>Promise<string
 
 export const postTip=job(async ctx=>{
   const {client,auth,checkouts}=ctx.rt;
-  const input=await ctx.body();let requested_tip:{calculation_type:'percent';percent:number}|{calculation_type:'amount';amount_money:{amount:`${bigint}`;currency:string}}|null;
+  const input=await ctx.body();let requested_tip:{calculation_type:'percent';percent:number}|{calculation_type:'amount';amount_money:{amount:number;currency:string}}|null;
   if(input.clear===true)requested_tip=null;
   else if(input.percent!==undefined){const percent=Number(input.percent);if(!Number.isFinite(percent)||percent<1||percent>100)throw new LocalError('INVALID_TIP');requested_tip={calculation_type:'percent',percent};}
-  else{let amount:string;try{amount=decimalMinor(text(input.amount,20));}catch{throw new LocalError('INVALID_TIP');}requested_tip={calculation_type:'amount',amount_money:{amount:amount as `${bigint}`,currency:'USD'}};}
+  else{let amount:number;try{amount=decimalMinor(text(input.amount,20));}catch{throw new LocalError('INVALID_TIP');}requested_tip={calculation_type:'amount',amount_money:{amount,currency:'USD'}};}
   await checkouts.mutate(ref(ctx),'tip',{requested_tip},(record,key)=>client.orders.update(record.order_id!,{requested_tip},auth.checkout(record,key)));
 });
 
@@ -339,7 +339,7 @@ export const postPay=route(async ctx=>{
   // A refresh whose outcome is unknown is replayed with its own key before anything else, or it blocks every later pay.
   if(checkouts.pendingInput(id,'tax_refresh')){
     // No payment was sent on this press, so a failed replay gets the tax message; the journal keeps the refresh's own outcome.
-    try{await refreshTax();}catch(error){if(error instanceof SdkError)throw new LocalError('ORDER_TAX_NOT_READY',409);throw error;}
+    try{await refreshTax();}catch(error){if(error instanceof FlintError)throw new LocalError('ORDER_TAX_NOT_READY',409);throw error;}
     return refreshed();
   }
   let result:PaymentResult;

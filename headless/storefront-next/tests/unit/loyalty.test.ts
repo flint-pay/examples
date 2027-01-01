@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type {Client,RequestOptions} from '@flintpay/node';
+import type {Flint,RequestOptions} from '@flintpay/sdk';
 import {flintError} from './support/flint-error.ts';
 import {createAuth} from '../../src/server/flint/auth.ts';
 import {Loyalty,appliedReward,summarize} from '../../src/server/flint/loyalty.ts';
@@ -13,11 +13,11 @@ import {declineText,discountLabel,earnedMessage,howItWorks,loyaltyBuyer,pointsTe
 import {copy} from '../../src/shared/copy.ts';
 
 const beans={singular:'bean',plural:'beans'};
-const usd=(amount:string)=>({amount,currency:'USD'});
+const usd=(amount:number)=>({amount,currency:'USD'});
 const program={loyalty_program_id:'lyp_unit',name:'Bean Club',status:'active',points_name:beans,
-  earning_rules:[{type:'spend',points:1,spend_money:usd('100'),schedule:null,item_rules:null,eligibility_rules:null},{type:'enrollment',points:250,schedule:null}]};
-const reward=(id:string,name:string,cost:number,amount:string,status='active')=>({loyalty_reward_id:id,name,description:null,points_cost:cost,status,discount:{discount_class:'order',application_method:{type:'amount_off',amount_off_money:usd(amount)}}});
-const rewards=[reward('lyr_ten','$10 off your order',450,'1000'),reward('lyr_five','$5 off your order',250,'500'),reward('lyr_old','Old reward',100,'100','inactive')];
+  earning_rules:[{type:'spend',points:1,spend_money:usd(100),schedule:null,item_rules:null,eligibility_rules:null},{type:'enrollment',points:250,schedule:null}]};
+const reward=(id:string,name:string,cost:number,amount:number,status='active')=>({loyalty_reward_id:id,name,description:null,points_cost:cost,status,discount:{discount_class:'order',application_method:{type:'amount_off',amount_off_money:usd(amount)}}});
+const rewards=[reward('lyr_ten','$10 off your order',450,1000),reward('lyr_five','$5 off your order',250,500),reward('lyr_old','Old reward',100,100,'inactive')];
 
 test('the verified-buyer gate: a signed-in buyer on their own order, or a guest who confirmed a code here',()=>{
   assert.equal(loyaltyBuyer({kind:'order',signedInCustomerId:'cus_a',orderCustomerId:'cus_a'}),'signed_in');
@@ -30,17 +30,17 @@ test('the verified-buyer gate: a signed-in buyer on their own order, or a guest 
 
 test('the program summary keeps one plain spend rule, the joining bonus and active rewards, cheapest first',()=>{
   const summary=summarize(program as never,rewards as never);
-  assert.deepEqual(summary.earn,{points:1,spend_money:usd('100')});
+  assert.deepEqual(summary.earn,{points:1,spend_money:usd(100)});
   assert.equal(summary.enrollment_points,250);
   assert.deepEqual(summary.rewards.map(item=>[item.loyalty_reward_id,item.discount_label]),[['lyr_five','$5 off'],['lyr_ten','$10 off']]);
-  const narrowed=summarize({...program,earning_rules:[{type:'spend',points:2,spend_money:usd('100'),item_rules:{all:[]}}]} as never,[]);
+  const narrowed=summarize({...program,earning_rules:[{type:'spend',points:2,spend_money:usd(100),item_rules:{all:[]}}]} as never,[]);
   assert.equal(narrowed.earn,null,'a rule for some items only is not summed up in one line');
 });
 
 test('the home line is built from the program, not hard-coded numbers',()=>{
   const summary=summarize(program as never,rewards as never);
   assert.equal(howItWorks(summary),'Earn 1 bean for every $1, plus 250 beans on your first order. 250 beans gets $5 off.');
-  assert.equal(howItWorks({...summary,enrollment_points:0,earn:{points:2,spend_money:usd('500')}}),'Earn 2 beans for every $5. 250 beans gets $5 off.');
+  assert.equal(howItWorks({...summary,enrollment_points:0,earn:{points:2,spend_money:usd(500)}}),'Earn 2 beans for every $5. 250 beans gets $5 off.');
   assert.equal(howItWorks({...summary,earn:null,rewards:[]}),null);
   const explicit=summarize({...program,automatic_enrollment_enabled:false} as never,rewards as never);
   assert.equal(howItWorks(explicit),'Earn 1 bean for every $1, plus 250 beans for joining. 250 beans gets $5 off.','without automatic enrollment the bonus is not tied to the first order');
@@ -60,12 +60,12 @@ test('points read in the program\'s own words',()=>{
 function fixture(options:{preview?:()=>Promise<unknown>;programs?:()=>Promise<unknown>}={}){
   const identity=new IdentityStore(':memory:');
   const calls:{op:string;mode:string}[]=[];
-  const mode=(request?:RequestOptions)=>request?.apiKey?'merchant':request?.checkoutToken?'checkout':request?.customerToken?'customer':'none';
+  const mode=(request?:RequestOptions)=>request?.token==='flint_test_FIXTURE'?'merchant':request?.token==='ckat_unit'?'checkout':request?.token?'customer':'none';
   const client={
     loyaltyPrograms:{list:async(_params:unknown,request:RequestOptions)=>{calls.push({op:'programs',mode:mode(request)});return options.programs?options.programs():{data:[program]};}},
-    loyaltyRewards:{listItems:async function*(){yield* rewards;}},
-    loyaltyRewardPreviews:{create:async(_params:unknown,request:RequestOptions)=>{calls.push({op:'preview',mode:mode(request)});return options.preview?options.preview():{available_points:520,estimated_points:42,loyalty_account_id:'lya_unit',points_name:beans,rewards:[{loyalty_reward_id:'lyr_five',name:'$5 off your order',description:null,points_cost:250,can_apply:true,decline_reason:null,discount_money:usd('500')}]};}},
-  } as unknown as Client;
+    loyaltyRewards:{list:async function*(){yield* rewards;}},
+    loyaltyRewardPreviews:{create:async(_params:unknown,request:RequestOptions)=>{calls.push({op:'preview',mode:mode(request)});return options.preview?options.preview():{available_points:520,estimated_points:42,loyalty_account_id:'lya_unit',points_name:beans,rewards:[{loyalty_reward_id:'lyr_five',name:'$5 off your order',description:null,points_cost:250,can_apply:true,decline_reason:null,discount_money:usd(500)}]};}},
+  } as unknown as Flint;
   const loyalty=new Loyalty(client,createAuth('flint_test_FIXTURE'),identity,'test_sandbox',{} as CustomerTokens);
   const user:User={user_id:'usr_unit',email:'buyer@example.com',name:'Buyer',password_hash:'',created_at:0,email_verified_at:1,flint_customer_id:'cus_unit',flint_sandbox_id:'test_sandbox',status:'active'};
   const record={checkout_ref:'chk_unit',kind:'order',user_id:user.user_id,order_id:'ord_unit',checkout_session_id:'cs_unit',checkout_auth_token:'ckat_unit'} as unknown as CheckoutRecord;
@@ -92,7 +92,7 @@ test('a guest sees the estimate and the code step, and Flint is never asked for 
 test('a signed-in buyer previews rewards with the API key; a confirmed guest with the confirmed checkout credential',async()=>{
   const signedIn=fixture();
   const view=await signedIn.loyalty.checkoutView(signedIn.input({user:signedIn.user,order:{order_id:'ord_unit',customer_id:'cus_unit',status:'open',loyalty:{estimated_points:42,earned_points:null,can_apply_reward:true,points_name:beans}}}));
-  assert.equal(view?.buyer,'signed_in');assert.equal(view?.available_points,520);assert.equal(view?.rewards?.[0]?.discount_money?.amount,'500');
+  assert.equal(view?.buyer,'signed_in');assert.equal(view?.available_points,520);assert.equal(view?.rewards?.[0]?.discount_money?.amount,500);
   assert.deepEqual(signedIn.calls,[{op:'preview',mode:'merchant'}]);
   const confirmed=fixture();
   const guest=await confirmed.loyalty.checkoutView(confirmed.input({confirmedEmail:'buyer@example.com'}));

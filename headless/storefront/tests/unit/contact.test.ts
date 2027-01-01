@@ -1,8 +1,7 @@
-import {errors} from '@flintpay/node';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {makeCheckoutBuyerContactRequest,SdkError} from '@flintpay/node';
-import type {Client,Order,CheckoutSession} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
+import type {Flint,Order,CheckoutSession} from '@flintpay/sdk';
 import {createApp} from '../../src/app.ts';
 import type {Config} from '../../src/config.ts';
 import {Store} from '../../src/store/db.ts';
@@ -12,8 +11,8 @@ import {createContactEdits,createUiJobQueue} from '../../public/js/checkout-logi
 type Contact={email?:string|null;phone?:string|null};
 const origin='http://localhost:4100';
 function fixture(){
-  const money={amount:'2400',currency:'USD'};
-  const remote={contact:{} as Contact,patches:[] as Contact[],quotes:0,error:undefined as SdkError|undefined};
+  const money={amount:2400,currency:'USD'};
+  const remote={contact:{} as Contact,patches:[] as Contact[],quotes:0,error:undefined as FlintError|undefined};
   const order={order_id:'fixture-order',status:'open',payment_status:'unpaid',version:1,settlement_amounts:{outstanding_money:money},payment_collection:{stripe:{}}} as unknown as Order;
   const session={checkout_session_id:'fixture-session',status:'open',buyer_fields:{require_email:true as const}} as unknown as CheckoutSession;
   const client={
@@ -21,13 +20,12 @@ function fixture(){
     checkoutSessions:{
       get:async()=>session,
       update:async(_id:string,input:{buyer_contact:Contact})=>{
-        makeCheckoutBuyerContactRequest(input.buyer_contact);
         if(remote.error)throw remote.error;
         remote.patches.push(input.buyer_contact);Object.assign(remote.contact,input.buyer_contact);return session;
       },
 
     },deliverySelections:{get:async()=>({})},deliveryQuotes:{create:async()=>{remote.quotes++;return {delivery_quote_id:'fixture-quote',expires_at:new Date(Date.now()+60_000).toISOString(),choice_groups:[]};}},
-  } as unknown as Client;
+  } as unknown as Flint;
   const config:Config={apiKey:'local-contact-fixture',apiBaseUrl:'https://api.staging.withflintpay.com',giftChallengeOrigin:'https://checkout.staging.withflintpay.com',appOrigin:origin,port:4100,identityDatabasePath:':memory:',appDatabasePath:':memory:',cookieName:'contact_session',checkoutTtl:3600,storeName:'Example store'};
   const runtime=createApp({config,client,preflight:{sandboxId:'fixture-sandbox',cards:'enabled'},store:new Store(':memory:'),identity:new IdentityStore(':memory:')});
   const owner=runtime.identity.createSession();const now=Date.now();
@@ -62,7 +60,7 @@ test('partial contact patches preserve omitted fields and forward explicit null 
 
 test('SDK validation rejected before dispatch returns 400 and permits a changed contact and delivery',async()=>{
   const app=fixture();try{
-    app.remote.error=new errors.InvalidInputError('fixture validation',{outcome:'not_sent',retryAllowed:false});
+    app.remote.error=new FlintError('fixture validation',{code:'invalid_input',outcome:'not_applied',retry:'none'});
     const rejected=await app.post('/contact',{email:'buyer@example.test'});
     assert.equal(rejected.status,400);assert.equal((await rejected.json()).error.kind,'validation');
     assert.equal(app.store.get<{status:string}>("SELECT status FROM actions WHERE kind='contact'")?.status,'rejected');
@@ -74,8 +72,8 @@ test('SDK validation rejected before dispatch returns 400 and permits a changed 
 });
 
 for(const [label,error] of [
-  ['unknown transport',new errors.ConnectionError('fixture lost response',{outcome:'unknown',retryAllowed:true})],
-  ['server response',new errors.ServerError('fixture unavailable',{outcome:'response',retryAllowed:true,...({status:503,headers:{},attempts:1,durationMs:1})})],
+  ['unknown transport',new FlintError('fixture lost response',{code:'connection_error',outcome:'unknown',retry:'same_request'})],
+  ['server response',new FlintError('fixture unavailable',{status:503,code:'SERVICE_UNAVAILABLE',outcome:'unknown',retry:'same_request'})],
 ] as const)test(`${label} keeps the contact reconciliation guard`,async()=>{
   const app=fixture();try{
     app.remote.error=error;assert.equal((await app.post('/contact',{email:'buyer@example.test'})).status,503);

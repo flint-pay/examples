@@ -55,7 +55,7 @@ test('saving the address does not pay, brings in the card form with the new tota
   await expect(page).toHaveURL(/complete$/);
   const pays = await entries(request, 'taxneeded', 'pay');
   expect(pays).toHaveLength(1);
-  expect(pays[0]!.body.approved_outstanding_money.amount).toBe('3788');
+  expect(pays[0]!.body.approved_outstanding_money.amount).toBe(3788);
 });
 
 test('an incomplete or bad address is stopped in the browser with an alert and sends nothing', async ({ page, request }) => {
@@ -109,7 +109,7 @@ test('a provided address can be changed, and the new total is what the card pays
   await expect(page).toHaveURL(/complete$/);
   const pays = await entries(request, 'taxset', 'pay');
   expect(pays).toHaveLength(1);
-  expect(pays[0]!.body.approved_outstanding_money.amount).toBe('3832');
+  expect(pays[0]!.body.approved_outstanding_money.amount).toBe(3832);
 });
 
 test('a physical shipping order has no billing form and keeps delivery-based tax', async ({ page, request }) => {

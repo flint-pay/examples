@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
-import type {Client,Order,CheckoutSession,OrderPaymentAttempt} from '@flintpay/node';
+import type {Flint,Order,CheckoutSession,OrderPaymentAttempt} from '@flintpay/sdk';
 import {createApp} from '../../src/app.ts';
 import type {Config} from '../../src/config.ts';
 import {Store} from '../../src/store/db.ts';
@@ -12,22 +12,22 @@ import {LocalError} from '../../src/flint/errors.ts';
 import {trialSetupNotStarted} from '../../src/views/pages/complete.ts';
 import type {CheckoutState} from '../../src/views/types.ts';
 
-const origin='http://localhost:4100';const money={amount:'1800' as const,currency:'USD'};
+const origin='http://localhost:4100';const money={amount:1800 as const,currency:'USD'};
 function fixture(){
   const product={product_id:'fixture-product',name:'House blend',product_type:'physical',is_available_for_sale:true,default_variant_id:'fixture-variant',metadata:{example_catalog:'cedar-and-stone',example_slug:'house-blend'},price_range:{min_unit_price_money:money,max_unit_price_money:money}};
   const variant={variant_id:'fixture-variant',is_available_for_sale:true,unit_price_money:money};
   const remote={
-    order:{order_id:'fixture-order',order_number:'Example order',status:'open',payment_status:'unpaid',version:1,line_items:[{order_line_item_id:'fixture-order-line',variant_id:variant.variant_id,name:product.name,quantity:1,total_money:money}],pricing_amounts:{total_money:money},settlement_amounts:{outstanding_money:money,paid_money:{amount:'0',currency:'USD'}},buyer_contact:{email:'buyer@example.test'},payment_collection:{stripe:{}}} as unknown as Order,
+    order:{order_id:'fixture-order',order_number:'Example order',status:'open',payment_status:'unpaid',version:1,line_items:[{order_line_item_id:'fixture-order-line',variant_id:variant.variant_id,name:product.name,quantity:1,total_money:money}],pricing_amounts:{total_money:money},settlement_amounts:{outstanding_money:money,paid_money:{amount:0,currency:'USD'}},buyer_contact:{email:'buyer@example.test'},payment_collection:{stripe:{}}} as unknown as Order,
     session:{checkout_session_id:'fixture-flint-session',status:'open',buyer_fields:{require_email:true as const},buyer_contact:{email:'buyer@example.test'}} as unknown as CheckoutSession,
     reads:0,mutations:0,readFailureAt:undefined as number|undefined,
   };
   const mutation=async()=>{remote.mutations++;throw new Error('rendering and locked cart requests must not mutate Flint');};
   const client={
-    products:{listItems:async function*(){yield product;},listVariantsItems:async function*(){yield variant;}},
-    subscriptionPlans:{listItems:async function*(){}},
+    products:{list:async function*(){yield product;},listVariants:async function*(){yield variant;}},
+    subscriptionPlans:{list:async function*(){}},
     checkoutSessions:{get:async()=>remote.session,create:mutation,update:mutation,close:mutation,},deliverySelections:{get:async()=>({})},deliveryQuotes:{create:mutation},
     orders:{get:async()=>{remote.reads++;if(remote.reads===remote.readFailureAt)throw new Error('local order read failure');return remote.order;},getPaymentAttempt:async()=>remote.order.active_payment_attempt,updateLineItem:mutation,deleteLineItem:mutation,createLineItems:mutation,pay:mutation},
-  } as unknown as Client;
+  } as unknown as Flint;
   const config:Config={apiKey:'local-render-fixture',apiBaseUrl:'https://api.staging.withflintpay.com',giftChallengeOrigin:'https://checkout.staging.withflintpay.com',appOrigin:origin,port:4100,identityDatabasePath:':memory:',appDatabasePath:':memory:',cookieName:'render_session',checkoutTtl:3600,storeName:'Example store'};
   const runtime=createApp({config,preflight:{sandboxId:'fixture-sandbox',cards:'enabled'},client,store:new Store(':memory:'),identity:new IdentityStore(':memory:')});
   const identitySession=runtime.identity.createSession();const cookie=`render_session=${identitySession.token}`;
@@ -48,7 +48,7 @@ function inputValue(html:string,name:string):string{
 test('reading a paid zero-dollar trial keeps its local checkout open until subscription provisioning',async()=>{
   const app=fixture();try{
     const {record}=app.checkout();app.store.run("UPDATE checkouts SET kind='subscription' WHERE checkout_ref=?",record.checkout_ref);
-    app.remote.order={...app.remote.order,payment_status:'paid',subscription_plan_id:'fixture-plan',settlement_amounts:{...app.remote.order.settlement_amounts,outstanding_money:{amount:'0',currency:'USD'}},setup_collection:{stripe:{elements:{mode:'setup'}}}} as unknown as Order;
+    app.remote.order={...app.remote.order,payment_status:'paid',subscription_plan_id:'fixture-plan',settlement_amounts:{...app.remote.order.settlement_amounts,outstanding_money:{amount:0,currency:'USD'}},setup_collection:{stripe:{elements:{mode:'setup'}}}} as unknown as Order;
     await app.checkouts.read(record.checkout_ref);assert.equal(app.checkouts.record(record.checkout_ref).status,'open');
     app.store.run("UPDATE checkouts SET status='paid',completed_at=1 WHERE checkout_ref=?",record.checkout_ref);await app.checkouts.read(record.checkout_ref);assert.equal(app.checkouts.record(record.checkout_ref).status,'open');assert.equal(app.checkouts.record(record.checkout_ref).completed_at,null);
     app.remote.order.subscription_id='fixture-subscription';await app.checkouts.read(record.checkout_ref);assert.equal(app.checkouts.record(record.checkout_ref).status,'paid');assert.equal(app.remote.mutations,0);
@@ -157,7 +157,7 @@ test('HEAD rendering and a failed real completion render retain flash until a su
 });
 test('paid checkout redirects leave flash for the completion page to display',async()=>{
   const app=fixture();try{
-    const {record}=app.checkout();app.checkouts.notice(record,'delivery_released');app.remote.session={...app.remote.session,status:'paid'};app.remote.order={...app.remote.order,payment_status:'paid',settlement_amounts:{...app.remote.order.settlement_amounts,outstanding_money:{amount:'0',currency:'USD'}}};
+    const {record}=app.checkout();app.checkouts.notice(record,'delivery_released');app.remote.session={...app.remote.session,status:'paid'};app.remote.order={...app.remote.order,payment_status:'paid',settlement_amounts:{...app.remote.order.settlement_amounts,outstanding_money:{amount:0,currency:'USD'}}};
     const redirect=await app.get(`/checkout/${record.checkout_ref}`);assert.equal(redirect.status,303);assert.deepEqual(JSON.parse(app.checkouts.record(record.checkout_ref).flash),['delivery_released']);
     const completion=await app.get(redirect.headers.get('location')!);assert.equal(completion.status,200);assert.match(await completion.text(),/data-notice="delivery_released"/);assert.deepEqual(JSON.parse(app.checkouts.record(record.checkout_ref).flash),[]);
   }finally{app.close();}
@@ -237,7 +237,7 @@ test('when a text cannot be sent the answer names the code and keeps the earlier
 });
 
 function trialState(change:Record<string,unknown>={},order:Record<string,unknown>={}):CheckoutState{
-  return {kind:'subscription',next:'new_payment',session:{status:'open'},order:{settlement_amounts:{outstanding_money:{amount:'0',currency:'USD'}},...order},...change} as unknown as CheckoutState;
+  return {kind:'subscription',next:'new_payment',session:{status:'open'},order:{settlement_amounts:{outstanding_money:{amount:0,currency:'USD'}},...order},...change} as unknown as CheckoutState;
 }
 test('a trial whose card setup never ran is the only state that leaves the confirmation page',()=>{
   const cases:[string,CheckoutState,boolean][]=[
@@ -245,7 +245,7 @@ test('a trial whose card setup never ran is the only state that leaves the confi
     ['failed setup',trialState({attempt:{status:'failed'}}),true],
     ['canceled setup',trialState({attempt:{status:'canceled'}}),true],
     ['subscription exists',trialState({},{subscription_id:'example-subscription'}),false],
-    ['amount due',trialState({},{settlement_amounts:{outstanding_money:{amount:'2200',currency:'USD'}}}),false],
+    ['amount due',trialState({},{settlement_amounts:{outstanding_money:{amount:2200,currency:'USD'}}}),false],
     ['unknown outcome',trialState({next:'resume'}),false],
     ['processing',trialState({next:'wait',attempt:{status:'processing'}}),false],
     ['needs authentication',trialState({next:'authenticate',attempt:{status:'requires_action'}}),false],
@@ -260,7 +260,7 @@ test('a trial whose card setup never ran is the only state that leaves the confi
 
 function unstartedTrial(app:ReturnType<typeof fixture>){
   const {record}=app.checkout();app.store.run("UPDATE checkouts SET kind='subscription' WHERE checkout_ref=?",record.checkout_ref);
-  app.remote.order={...app.remote.order,payment_status:'paid',subscription_plan_id:'fixture-plan',settlement_amounts:{...app.remote.order.settlement_amounts,outstanding_money:{amount:'0',currency:'USD'}},setup_collection:{stripe:{elements:{mode:'setup'}}}} as unknown as Order;
+  app.remote.order={...app.remote.order,payment_status:'paid',subscription_plan_id:'fixture-plan',settlement_amounts:{...app.remote.order.settlement_amounts,outstanding_money:{amount:0,currency:'USD'}},setup_collection:{stripe:{elements:{mode:'setup'}}}} as unknown as Order;
   return record;
 }
 test('the real completion route sends an unstarted $0 trial back to checkout with a one-time notice and no Flint mutation',async()=>{

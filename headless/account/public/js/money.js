@@ -1,9 +1,9 @@
 // @ts-check
 // Money formatting shared by the server renderer and the browser modules.
-// Amounts are integer minor units in exact strings. Nothing here uses floating point.
+// Amounts are integers in minor units.
 
 /**
- * @typedef {{ amount: string, currency: string }} MoneyValue
+ * @typedef {{ amount: number, currency: string }} MoneyValue
  */
 
 /** @type {Map<string, Intl.NumberFormat>} */
@@ -20,20 +20,19 @@ function formatterFor(currency) {
 }
 
 /**
- * Splits an exact minor unit string into a decimal string using the currency's fraction digits.
- * @param {string} amount
+ * Splits an exact minor unit amount into a decimal string using the currency's fraction digits.
+ * @param {number} amount
  * @param {number} digits
  * @returns {string | null}
  */
 export function minorToDecimal(amount, digits) {
-  if (!/^-?\d+$/.test(amount)) return null;
-  const negative = amount.startsWith('-');
-  const raw = negative ? amount.slice(1) : amount;
+  if (!Number.isSafeInteger(amount)) return null;
+  const negative = amount < 0;
+  const raw = String(Math.abs(amount));
   const padded = raw.padStart(digits + 1, '0');
   const whole = padded.slice(0, padded.length - digits);
   const fraction = digits > 0 ? padded.slice(padded.length - digits) : '';
-  const trimmed = whole.replace(/^0+(?=\d)/, '');
-  return `${negative ? '-' : ''}${trimmed}${fraction ? `.${fraction}` : ''}`;
+  return `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`;
 }
 
 /**
@@ -42,12 +41,11 @@ export function minorToDecimal(amount, digits) {
  * @returns {string}
  */
 export function formatMoney(money) {
-  if (!money || typeof money.amount !== 'string' || typeof money.currency !== 'string') return '';
+  if (!money || !Number.isSafeInteger(money.amount) || typeof money.currency !== 'string') return '';
   try {
     const formatter = formatterFor(money.currency);
     const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
     const decimal = minorToDecimal(money.amount, digits);
-    if (decimal === null) return `${money.amount} ${money.currency}`;
     // Intl.NumberFormat accepts exact decimal strings, so large amounts keep every digit.
     return formatter.format(/** @type {any} */ (decimal));
   } catch {
@@ -71,20 +69,18 @@ export function sameMoney(a, b) {
  * @returns {number | null}
  */
 export function stripeAmount(money) {
-  if (!money || !/^\d+$/.test(money.amount)) return null;
-  const value = Number(money.amount);
-  return Number.isSafeInteger(value) ? value : null;
+  return money && Number.isSafeInteger(money.amount) && money.amount >= 0 ? money.amount : null;
 }
 
 /**
- * Adds two non-negative money values of the same currency using BigInt.
+ * Adds two non-negative money values of the same currency.
  * @param {MoneyValue} a
  * @param {MoneyValue} b
  * @returns {MoneyValue | null}
  */
 export function addMoney(a, b) {
-  if (a.currency !== b.currency || !/^-?\d+$/.test(a.amount) || !/^-?\d+$/.test(b.amount)) return null;
-  return { amount: String(BigInt(a.amount) + BigInt(b.amount)), currency: a.currency };
+  const amount = a.amount + b.amount;
+  return a.currency === b.currency && Number.isSafeInteger(amount) ? { amount, currency: a.currency } : null;
 }
 
 /**
@@ -92,5 +88,5 @@ export function addMoney(a, b) {
  * @param {MoneyValue | null | undefined} money
  */
 export function isZero(money) {
-  return Boolean(money && /^-?\d+$/.test(money.amount) && BigInt(money.amount) === 0n);
+  return money?.amount === 0;
 }

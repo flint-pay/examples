@@ -3,17 +3,16 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {join,relative,resolve} from 'node:path';
 import ts from 'typescript';
-import {makeCreatePromotionRequest} from '@flintpay/node';
 import {readConfig} from '../../src/config.ts';
 import {affirmReady,catalogProducts,checkoutDefaults,deterministicKey,deliveryInputs,owned,productInput,validateWelcomeCodes,welcomePromotionInput} from '../../scripts/setup.ts';
 function files(root:string):string[]{return readdirSync(root,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?files(join(root,entry.name)):entry.name.endsWith('.ts')?[join(root,entry.name)]:[]);}
 const sourceRoot=resolve('src');
-const merchantAllowed=new Set(['merchant.get','products.listItems','products.listVariantsItems','subscriptionPlans.listItems','customers.list','customers.get','customers.create','customers.listAddresses','customers.createAddress','customers.updateAddress','customerVerifications.create','customerVerifications.confirm','customers.linkGuestPurchases','customerSessions.revoke','checkoutSessions.create','checkoutSessions.get','checkoutSessions.close','orders.create','orders.get','orders.update','orders.deleteLineItem','orders.updateLineItem','orders.createLineItems','orders.getPaymentAttempt','paymentIntents.get','orders.sendReceipt','subscriptions.get']);
+const merchantAllowed=new Set(['merchant.get','products.list','products.listVariants','subscriptionPlans.list','customers.list','customers.get','customers.create','customers.listAddresses','customers.createAddress','customers.updateAddress','customerVerifications.create','customerVerifications.confirm','customers.linkGuestPurchases','customerSessions.revoke','checkoutSessions.create','checkoutSessions.get','checkoutSessions.close','orders.create','orders.get','orders.update','orders.deleteLineItem','orders.updateLineItem','orders.createLineItems','orders.getPaymentAttempt','paymentIntents.get','orders.sendReceipt','subscriptions.get']);
 function walk(node:ts.Node,visit:(node:ts.Node)=>void){visit(node);ts.forEachChild(node,child=>walk(child,visit));}
 function hasMerchant(node:ts.Node):boolean{let result=false;walk(node,child=>{if(ts.isCallExpression(child)&&child.expression.getText().endsWith('auth.merchant'))result=true;});return result;}
 test('only the auth module constructs Flint request credentials',()=>{
   const forbidden:string[]=[];
-  for(const file of files(sourceRoot)){if(relative(sourceRoot,file)==='flint/auth.ts')continue;const source=ts.createSourceFile(file,readFileSync(file,'utf8'),ts.ScriptTarget.Latest,true);walk(source,node=>{if(ts.isPropertyAssignment(node)&&['apiKey','customerToken','checkoutToken','CheckoutSessionBearer'].includes(node.name.getText(source).replace(/^['"]|['"]$/g,'')))forbidden.push(`${relative(sourceRoot,file)}:${node.name.getText(source)}`);});}
+  for(const file of files(sourceRoot)){if(relative(sourceRoot,file)==='flint/auth.ts')continue;const source=ts.createSourceFile(file,readFileSync(file,'utf8'),ts.ScriptTarget.Latest,true);walk(source,node=>{if(ts.isPropertyAssignment(node)&&node.initializer.kind!==ts.SyntaxKind.NullKeyword&&['apiKey','token','CheckoutSessionBearer'].includes(node.name.getText(source).replace(/^['"]|['"]$/g,'')))forbidden.push(`${relative(sourceRoot,file)}:${node.name.getText(source)}`);});}
   assert.deepEqual(forbidden,[]);
 });
 test('merchant-auth operations stay on the explicit server allowlist',()=>{
@@ -35,7 +34,7 @@ test('setup keys and catalog metadata are stable while variant inventory remains
 test('Affirm readiness uses the published capability ready state',()=>{assert.equal(affirmReady([{capability:'accept_affirm_payments',status:'ready'}]),true);for(const status of ['enabled','pending','disabled'])assert.equal(affirmReady([{capability:'accept_affirm_payments',status}]),false);assert.equal(affirmReady([{capability:'accept_card_payments',status:'ready'}]),false);});
 
 test('welcome promotion creation serializes its required redeemable code',()=>{
-  const body=JSON.parse(JSON.stringify(makeCreatePromotionRequest(welcomePromotionInput())));
+  const body=welcomePromotionInput();
   assert.equal(body.redemption_type,'code');
   assert.deepEqual(body.codes,[{code:'WELCOME10',metadata:{example_catalog:'cedar-and-stone',example_slug:'welcome10'}}]);
   assert.deepEqual(body.application_method,{type:'percent_off',percent_off:10});

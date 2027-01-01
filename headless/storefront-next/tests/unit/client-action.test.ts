@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 
 import {projectClientAction} from '../../src/server/flint/projection.ts';
-import type {PendingPaymentAction} from '@flintpay/node';
+import type {PendingPaymentAction} from '@flintpay/sdk';
 
 const expiresAt='2099-01-01T00:00:00Z';
 const stripeAction={account_id:'acct_example',publishable_key:'pk_test_example',payment_intent:{client_secret:'pi_example_secret_example',stripe_js_call:'handle_next_action'}};

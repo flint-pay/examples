@@ -54,7 +54,7 @@ test('a partial gift card rebuilds Elements with the remainder methods before th
   const sent = await pays(request);
   expect(sent).toHaveLength(1);
   expect(sent[0].body.credential).toEqual({ kind: 'confirmation_token', value: 'ctoken_fake_ok' });
-  expect(sent[0].body.approved_gift_card_money).toEqual({ amount: '2500', currency: 'USD' });
+  expect(sent[0].body.approved_gift_card_money).toEqual({ amount: 2500, currency: 'USD' });
 });
 
 test('a gift card applied while Stripe.js is still loading does not leave stale methods on the form', async ({ page, request }) => {

@@ -13,7 +13,7 @@ import { baseOrder, guidance, scenarioConfig, usd, type FakeConfig, type Scenari
 type Json = Record<string, any>;
 export type Reply = { status: number; body: Json; /** A body that is not JSON, such as a proxy error page. */ raw?: string };
 
-const big = (money: Money | null | undefined) => BigInt(money?.amount ?? '0');
+const big = (money: Money | null | undefined) => BigInt(money?.amount ?? 0);
 
 function fail(status: number, kind: string, code: string, messageKey: string, state: Json): Reply {
   return { status, body: { error: { kind, code, message_key: messageKey, request_id: 'req_fixture' }, state } };

@@ -1,25 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { SdkError } from '@flintpay/node';
-import type { Client, CreateWebhookTestEventRequestInput, WebhookDelivery, WebhookDeliveryAction, WebhookDeliveryAttempt, WebhookEvent } from '@flintpay/node';
-import type { Auth } from './flint.ts';
+import { FlintError } from '@flintpay/sdk';
+import type { Flint, CreateWebhookTestEventRequest, WebhookDelivery, WebhookDeliveryAction, WebhookDeliveryAttempt, WebhookEventRecord } from '@flintpay/sdk';
 import type { Inbox } from './inbox.ts';
-
-type Deps = { client: Client; auth: Auth };
 
 /**
  * Events with a delivery that Flint gave up on, and those deliveries. A delivery fails after its last automatic
  * attempt, about three days after the event. With an endpoint ID, only that endpoint's deliveries are returned.
  */
-export async function failedDeliveries({ client, auth }: Deps, options: { endpointId?: string; since: Date; limit: number }) {
-  const found: Array<{ event: WebhookEvent; delivery: WebhookDelivery }> = [];
-  const events = client.webhookEvents.listItems({
+export async function failedDeliveries(client: Flint, options: { endpointId?: string; since: Date; limit: number }) {
+  const found: Array<{ event: WebhookEventRecord; delivery: WebhookDelivery }> = [];
+  const events = client.webhookEvents.list({
     page_size: 100,
     delivery_status: ['failed'],
     created_after: options.since.toISOString(),
     ...(options.endpointId ? { webhook_endpoint_id: options.endpointId } : {}),
-  }, auth.merchant());
+  });
   for await (const event of events) {
-    const deliveries = await client.webhookDeliveries.list({ webhook_event_id: event.webhook_event_id, page_size: 100 }, auth.merchant());
+    const deliveries = await client.webhookDeliveries.list({ webhook_event_id: event.webhook_event_id, page_size: 100 });
     for (const delivery of deliveries.data) {
       if (delivery.status !== 'failed') continue;
       if (options.endpointId && delivery.webhook_endpoint_id !== options.endpointId) continue;
@@ -31,9 +28,9 @@ export async function failedDeliveries({ client, auth }: Deps, options: { endpoi
 }
 
 /** Every attempt Flint made for one delivery, oldest first, with the status code and diagnosis for each. */
-export async function deliveryAttempts({ client, auth }: Deps, webhookDeliveryId: string): Promise<WebhookDeliveryAttempt[]> {
+export async function deliveryAttempts(client: Flint, webhookDeliveryId: string): Promise<WebhookDeliveryAttempt[]> {
   const attempts: WebhookDeliveryAttempt[] = [];
-  for await (const attempt of client.webhookDeliveries.listAttemptsItems(webhookDeliveryId, { page_size: 100 }, auth.merchant())) attempts.push(attempt);
+  for await (const attempt of client.webhookDeliveries.listAttempts(webhookDeliveryId, { page_size: 100 })) attempts.push(attempt);
   return attempts.sort((a, b) => a.attempt_number - b.attempt_number);
 }
 
@@ -45,29 +42,29 @@ export async function deliveryAttempts({ client, auth }: Deps, webhookDeliveryId
  * The resent event keeps its webhook_event_id. If this app already recorded the event, the inbox treats the
  * resend as a duplicate; use `requeue` to process a recorded event again.
  */
-export async function resendDelivery({ client, auth }: Deps, inbox: Inbox, webhookDeliveryId: string, reason?: string): Promise<WebhookDeliveryAction> {
+export async function resendDelivery(client: Flint, inbox: Inbox, webhookDeliveryId: string, reason?: string): Promise<WebhookDeliveryAction> {
   const key = inbox.resendKey(webhookDeliveryId, () => `examples-webhook-resend-${randomUUID()}`);
   try {
-    const action = await client.webhookDeliveries.resend(webhookDeliveryId, reason ? { reason_message: reason } : {}, auth.merchant(key));
+    const action = await client.webhookDeliveries.resend(webhookDeliveryId, reason ? { reason_message: reason } : {}, { idempotencyKey: key, maxRetries: 0 });
     inbox.finishResend(webhookDeliveryId);
     return action;
   } catch (error) {
     // Keep the key when the outcome is unknown, so the retry can't resend twice.
-    if (error instanceof SdkError && error.outcome !== 'unknown') inbox.finishResend(webhookDeliveryId);
+    if (error instanceof FlintError && error.outcome !== 'unknown') inbox.finishResend(webhookDeliveryId);
     throw error;
   }
 }
 
 /** Asks Flint to send a small fixture event to the endpoint now. Test events are delivered once and never retried. */
-export async function sendTestEvent({ client, auth }: Deps, endpointId: string, eventType: string): Promise<WebhookDeliveryAction> {
+export async function sendTestEvent(client: Flint, endpointId: string, eventType: string) {
   const result = await client.webhookEndpoints.createTestEvent(
     endpointId,
-    { event_type: eventType as CreateWebhookTestEventRequestInput['event_type'] },
-    auth.merchant(`examples-webhook-test-${randomUUID()}`),
+    { event_type: eventType as CreateWebhookTestEventRequest['event_type'] },
+    { idempotencyKey: `examples-webhook-test-${randomUUID()}`, maxRetries: 0 },
   );
   // A registered endpoint answers with the delivery. Only a flint listen endpoint answers with a stream event.
   if (!('attempt_status' in result)) {
     throw new Error(`Flint published ${result.webhook_event_id} to the flint listen stream, not to a registered endpoint's delivery.`);
   }
-  return result as WebhookDeliveryAction;
+  return result;
 }

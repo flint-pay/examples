@@ -128,7 +128,7 @@ test('AC-05 still requires checkout reuse and the invoice exact order ID', async
 
 test('AC-05 refuses to invent checkout authority for a hosted launch', async t => {
   const valid = attempt('ORDER_UNIT_PLACEHOLDER'), h = invoiceHarness([valid, valid], {}, true);
-  const zero = { amount: '0', currency: 'USD' }, total = { amount: '12000', currency: 'USD' };
+  const zero = { amount: 0, currency: 'USD' }, total = { amount: 12000, currency: 'USD' };
   let publicReads = 0;
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -137,7 +137,7 @@ test('AC-05 refuses to invent checkout authority for a hosted launch', async t =
     return Response.json({ request_id: 'req_UNIT', data: {has_unshipped_quantity:false,is_on_payment_terms:false,loyalty:null,placed_on_account_at:null,active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
       order_id: 'ord_CONFLICT_PLACEHOLDER', version: 1, charges: [], checkout_session_ids: [], discounts: [], fulfillments: [], gift_card_settlements: [], gift_card_tender_enabled: true, gift_cards: [], governing_delivery_selection_id: null, payment_intent_ids: [], refund_ids: [], return_credit_settlements: [], tips: [],  status: 'open', payment_status: 'unpaid', refund_status: 'none', line_items: [],
       pricing_amounts: { additive_tax_money: zero, inclusive_tax_money: zero, charge_money: zero, discount_money: zero, requested_tip_money: zero, subtotal_money: total, tax_money: zero, total_money: total },
-      settlement_amounts: {dispute_lost_money:{amount:'0',currency:'USD'},disputed_money:{amount:'0',currency:'USD'},overpaid_money:{amount:'0',currency:'USD'},released_money:{amount:'0',currency:'USD'},removed_money:{amount:'0',currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
+      settlement_amounts: {dispute_lost_money:{amount:0,currency:'USD'},disputed_money:{amount:0,currency:'USD'},overpaid_money:{amount:0,currency:'USD'},released_money:{amount:0,currency:'USD'},removed_money:{amount:0,currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
       tax: { enabled: false, mode: 'external', status: 'not_required', taxability_reason: 'tax_disabled' },
     } });
   });
@@ -149,11 +149,11 @@ async function hostedPaymentHarness(t: TestContext, token: unknown, status = 're
   const directory = await mkdtemp(join(tmpdir(), 'hosted-payment-unit-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const ledger = new Ledger(join(directory, 'ledger.json'), 'hosted-payment-unit');
-  const zero = { amount: '0', currency: 'USD' }, total = { amount: '12000', currency: 'USD' };
+  const zero = { amount: 0, currency: 'USD' }, total = { amount: 12000, currency: 'USD' };
   const order = {has_unshipped_quantity:false,is_on_payment_terms:false,loyalty:null,placed_on_account_at:null,active_payment_review_id:null,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],deferred_promotions:[],invoice_id:null,merchant_id:'mer_UNIT_FAKE',paid_at:null,prepayment_order_id:null,subscription_delivery_number:null,supported_actions:[],updated_at:'2000-01-01T00:00:00Z',
     order_id: 'ord_UNIT_PLACEHOLDER', version: 1, charges: [], checkout_session_ids: [], discounts: [], fulfillments: [], gift_card_settlements: [], gift_card_tender_enabled: true, gift_cards: [], governing_delivery_selection_id: null, payment_intent_ids: [], refund_ids: [], return_credit_settlements: [], tips: [],  status: 'open', payment_status: 'unpaid', refund_status: 'none', line_items: [],
     pricing_amounts: { additive_tax_money: zero, inclusive_tax_money: zero, charge_money: zero, discount_money: zero, requested_tip_money: zero, subtotal_money: total, tax_money: zero, total_money: total },
-    settlement_amounts: {dispute_lost_money:{amount:'0',currency:'USD'},disputed_money:{amount:'0',currency:'USD'},overpaid_money:{amount:'0',currency:'USD'},released_money:{amount:'0',currency:'USD'},removed_money:{amount:'0',currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
+    settlement_amounts: {dispute_lost_money:{amount:0,currency:'USD'},disputed_money:{amount:0,currency:'USD'},overpaid_money:{amount:0,currency:'USD'},released_money:{amount:0,currency:'USD'},removed_money:{amount:0,currency:'USD'}, written_off_money: zero,  outstanding_money: total, paid_money: zero,  net_collected_money: zero, refunded_money: zero, settled_tip_money: zero },
     tax: { enabled: false, mode: 'external', status: 'not_required', taxability_reason: 'tax_disabled' },
   };
   const payments: { body: unknown; key: string | null }[] = [];

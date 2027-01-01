@@ -1,8 +1,7 @@
-import {errors} from '@flintpay/node';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {SdkError} from '@flintpay/node';
-import type {Client,Order,CheckoutSession,RequestOptions} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
+import type {Flint,Order,CheckoutSession,RequestOptions} from '@flintpay/sdk';
 import {createApp} from '../../src/app.ts';
 import type {Config} from '../../src/config.ts';
 import {Store} from '../../src/store/db.ts';
@@ -11,36 +10,36 @@ import {IdentityStore} from '../../src/identity/index.ts';
 import {flintError} from './support/flint-error.ts';
 
 const origin='http://localhost:4100';
-const money=(amount:string)=>({amount:amount as `${bigint}`,currency:'USD'});
+const money=(amount:number)=>({amount,currency:'USD'});
 // Tax that is not ready refuses the payment as a shared code; the refusal's reason and resource say which.
 const taxNotReady=()=>flintError(409,'ACTION_NOT_ALLOWED',{reason:'configuration_required',resource_type:'order'});
-const sdkError=(code:string,status:number)=>new errors.ConflictError('fixture rejection',{outcome:'response',retryAllowed:false,...({status,headers:{},attempts:1,durationMs:1}),code:code});
+const sdkError=(code:string,status:number)=>new FlintError('fixture rejection',{status,code,outcome:'not_applied',retry:'none'});
 function fixture(){
-  const order={order_id:'fixture-order',status:'open',payment_status:'unpaid',version:1,settlement_amounts:{outstanding_money:money('2400')},tax:{enabled:true,status:'calculated'},payment_collection:{stripe:{}}} as unknown as Order;
+  const order={order_id:'fixture-order',status:'open',payment_status:'unpaid',version:1,settlement_amounts:{outstanding_money:money(2400)},tax:{enabled:true,status:'calculated'},payment_collection:{stripe:{}}} as unknown as Order;
   const session={checkout_session_id:'fixture-session',order_id:order.order_id,status:'open',buyer_fields:{require_email:true as const},delivery_selection_required:false} as CheckoutSession;
-  const remote={pays:[] as {body:unknown;key:string|undefined}[],updates:[] as {body:unknown;key:string|undefined;authMode:unknown}[],staleTax:true,refreshedTotal:'2400',refreshError:undefined as SdkError|undefined,refreshLosesResponse:false};
+  const remote={pays:[] as {body:unknown;key:string|undefined}[],updates:[] as {body:unknown;key:string|undefined;authMode:unknown}[],staleTax:true,refreshedTotal:2400,refreshError:undefined as FlintError|undefined,refreshLosesResponse:false};
   const client={
     orders:{get:async()=>order,
-      pay:async(orderId:string, body:any,options:RequestOptions<'checkout'>)=>{const request={order_id:orderId,body};
-        remote.pays.push({body:structuredClone(request.body),key:options.idempotencyKey});
+      pay:async(_orderId:string,body:unknown,options:RequestOptions)=>{
+        remote.pays.push({body:structuredClone(body),key:options.idempotencyKey});
         if(remote.staleTax)throw taxNotReady();
         return {order,order_payment_attempt:{order_payment_attempt_id:'fixture-attempt',status:'succeeded'}};
       },
-      update:async(_id:string,body:unknown,options:RequestOptions<'checkout'>)=>{
-        remote.updates.push({body:structuredClone(body),key:options.idempotencyKey,authMode:options.checkoutToken?'checkout':undefined});
+      update:async(_id:string,body:unknown,options:RequestOptions)=>{
+        remote.updates.push({body:structuredClone(body),key:options.idempotencyKey,authMode:options.token?'checkout':undefined});
         if(remote.refreshError)throw remote.refreshError;
         remote.staleTax=false;order.settlement_amounts.outstanding_money=money(remote.refreshedTotal);
-        if(remote.refreshLosesResponse)throw new errors.ConnectionError('fixture lost response',{outcome:'unknown',retryAllowed:true});
+        if(remote.refreshLosesResponse)throw new FlintError('fixture lost response',{code:'connection_error',outcome:'unknown',retry:'same_request'});
         return order;
       },
       getPaymentAttempt:async()=>({order_payment_attempt_id:'fixture-attempt',status:'succeeded'})},
     checkoutSessions:{get:async()=>session,},deliverySelections:{get:async()=>(undefined)},
-  } as unknown as Client;
+  } as unknown as Flint;
   const config:Config={apiKey:'local-tax-fixture',apiBaseUrl:'https://api.staging.withflintpay.com',giftChallengeOrigin:'https://checkout.staging.withflintpay.com',appOrigin:origin,port:4100,identityDatabasePath:':memory:',appDatabasePath:':memory:',cookieName:'tax_session',checkoutTtl:3600,storeName:'Example store'};
   const runtime=createApp({config,client,preflight:{sandboxId:'fixture-sandbox',cards:'enabled'},store:new Store(':memory:'),identity:new IdentityStore(':memory:')});
   const owner=runtime.identity.createSession();const now=Date.now();
   runtime.store.run('INSERT INTO checkouts(checkout_ref,session_hash,kind,order_id,checkout_session_id,checkout_auth_token,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)','chk_fixture',owner.session.session_hash,'order',order.order_id,session.checkout_session_id,'local-checkout-fixture',now,now);
-  const pay=async(approved='2400')=>{
+  const pay=async(approved=2400)=>{
     const response=await runtime.app.request(origin+'/checkout/chk_fixture/pay',{method:'POST',headers:{Cookie:`tax_session=${owner.token}`,Origin:origin,'X-CSRF-Token':owner.session.csrf_token,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({approved_outstanding_money:money(approved),approved_collection_kind:'processor',credential:{kind:'confirmation_token',value:'ctoken_fixture'}})});
     return {status:response.status,json:await response.json() as {state:{amount?:unknown};next?:string;error?:{kind?:string;code:string;message_key:string}}};
   };
@@ -61,12 +60,12 @@ test('a stale tax rejection refreshes tax once, keeps the pay job rejected, and 
 });
 
 test('a stale tax rejection with a changed total asks for approval of the new amount',async()=>{
-  const app=fixture();app.remote.refreshedTotal='2600';try{
+  const app=fixture();app.remote.refreshedTotal=2600;try{
     const {json}=await app.pay();
     assert.equal(json.error?.code,'ORDER_CHANGED_REFRESH_REQUIRED');assert.equal(json.error?.message_key,'total_changed');
     assert.equal(app.remote.pays.length,1);
-    const stale=await app.pay('2400');assert.equal(stale.json.error?.message_key,'total_changed','the old approval does not match the new total');assert.equal(app.remote.pays.length,1);
-    const fresh=await app.pay('2600');assert.equal(fresh.json.error,undefined);assert.equal(app.remote.pays.length,2);
+    const stale=await app.pay(2400);assert.equal(stale.json.error?.message_key,'total_changed','the old approval does not match the new total');assert.equal(app.remote.pays.length,1);
+    const fresh=await app.pay(2600);assert.equal(fresh.json.error,undefined);assert.equal(app.remote.pays.length,2);
   }finally{app.close();}
 });
 

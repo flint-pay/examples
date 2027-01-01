@@ -322,7 +322,7 @@ export class Driver {
     const order = await this.operator.clients.clients[c.sandbox].orders.get(c.orderId);
     for (const [hook, value] of [['sf-summary-total', order.pricing_amounts.total_money], ['sf-summary-tax', order.pricing_amounts.tax_money], ['sf-summary-outstanding', order.settlement_amounts.outstanding_money]] as const) {
       const locator = c.page.getByTestId(hook), m = money(value);
-      await expect(locator).toHaveAttribute('data-amount-minor', m.amount); await expect(locator).toHaveAttribute('data-currency', m.currency);
+      await expect(locator).toHaveAttribute('data-amount-minor', String(m.amount)); await expect(locator).toHaveAttribute('data-currency', m.currency);
     }
   }
   async axe(page: Page, state: string): Promise<void> {

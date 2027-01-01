@@ -4,7 +4,7 @@
 
 A merchant-owned store for a fictional coffee roaster, Cedar & Stone. It shows a catalog, a cart, and an embedded checkout that runs on your domain, with delivery or pickup, discount codes, gift cards, tips, saved cards, digital wallets, ACH debit, Affirm, and subscription signup. Flint hosts no part of the checkout.
 
-This example uses `@flintpay/node` 9.0.0-beta.2 and runs in test mode only.
+This example uses `@flintpay/sdk` 10.0.0-beta.1 and runs in test mode only.
 
 ## What it shows
 
@@ -66,7 +66,7 @@ Every page is rendered on the server with `hono/html`, and each buyer state has 
 
 ### Money
 
-Amounts are exact integer strings in minor units and are formatted with `Intl.NumberFormat`. The browser never adds up a total. It shows what the latest order read returns, and it sends the amount the buyer saw so the server can refuse a payment if the total changed.
+Amounts are integers in minor units and are formatted with `Intl.NumberFormat`. The browser never adds up a total. It shows what the latest order read returns, and it sends the amount the buyer saw so the server can refuse a payment if the total changed.
 
 ### Interrupted payments
 
@@ -147,7 +147,6 @@ This is starter code. Before you take real payments:
 
 ## Limitations
 
-- The SDK is a beta.
 - The gift card check runs on a Flint page in an iframe. If the frame can't load or answer, the buyer gets Try again for up to three frames, then the message that gift card codes can't be checked right now. The app doesn't try to get around the check.
 - Gift card recipient delivery is hosted by Flint. The storefront redeems gift cards at checkout and does not sell them or host the page a recipient opens from the gift card email.
 - Apple Pay and Google Pay are offered after delivery is chosen on the page. Changing the shipping address inside the wallet sheet is not supported.

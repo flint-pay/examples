@@ -10,7 +10,7 @@
     "node": ">=24"
   },
   "status": "beta",
-  "status_note": "Uses @flintpay/node 9.0.0-beta.2.",
+  "status_note": "Uses @flintpay/sdk 10.0.0-beta.1.",
   "guides": [
     {
       "title": "Webhooks",
@@ -19,8 +19,8 @@
   ],
   "requires": {
     "flint_sdk": {
-      "package": "@flintpay/node",
-      "version": "9.0.0-beta.2"
+      "package": "@flintpay/sdk",
+      "version": "10.0.0-beta.1"
     },
     "stripe_js": false,
     "stripe_test_mode": true,

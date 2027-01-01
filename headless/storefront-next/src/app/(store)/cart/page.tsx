@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { copy, message } from '@/shared/copy.ts';
-import { plain, variantLabel } from '@/shared/catalog.ts';
+import { variantLabel } from '@/shared/catalog.ts';
 import { formatMoney, multiplyMoney } from '@/shared/money.ts';
 import type { CartData } from '@/shared/types.ts';
 import { pageVisitor } from '@/server/session.ts';
@@ -21,7 +21,7 @@ export default async function CartPage({ searchParams }: Props) {
   let data: CartData | null = null;
   try {
     const locked = await rt.checkouts.cartLock(cart, session, user);
-    data = { cart: plain(await rt.carts.view(cart)), locked: !!locked, checkoutRef: locked?.checkout_ref ?? null };
+    data = { cart: await rt.carts.view(cart), locked: !!locked, checkoutRef: locked?.checkout_ref ?? null };
   } catch (error) {
     console.error(error);
   }

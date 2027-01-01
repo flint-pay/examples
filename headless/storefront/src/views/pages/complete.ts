@@ -29,7 +29,7 @@ export function deriveCompleteState(state: CheckoutState): CompleteState {
 export function trialSetupNotStarted(state: CheckoutState): boolean {
   return state.kind === 'subscription'
     && !state.order.subscription_id
-    && BigInt(state.order.settlement_amounts?.outstanding_money?.amount ?? '1') === 0n
+    && state.order.settlement_amounts?.outstanding_money?.amount === 0
     && state.next === 'new_payment'
     && !['paid', 'partially_paid'].includes(state.session.status ?? '');
 }
@@ -65,11 +65,11 @@ function destination(state: CheckoutState): Html {
 /** Says when no card paid: gift cards or discounts covered the order. */
 function paymentLine(state: CheckoutState): Html {
   const total = state.order.pricing_amounts?.total_money ?? null;
-  const gift = (state.order.gift_card_settlements ?? []).reduce((sum, item) => sum + BigInt(item.amount_money?.amount ?? '0'), 0n);
-  const totalMinor = total ? BigInt(total.amount) : null;
+  const gift = (state.order.gift_card_settlements ?? []).reduce((sum, item) => sum + (item.amount_money?.amount ?? 0), 0);
+  const totalMinor = total?.amount ?? null;
   let text = '';
-  if (gift > 0n && totalMinor !== null && gift >= totalMinor) text = copy.complete.paidWithGiftCard;
-  else if (totalMinor === 0n) text = copy.complete.coveredByDiscounts;
+  if (gift > 0 && totalMinor !== null && gift >= totalMinor) text = copy.complete.paidWithGiftCard;
+  else if (totalMinor === 0) text = copy.complete.coveredByDiscounts;
   return text ? html`<p class="summary-row" data-testid="sf-complete-payment-method"><span>${text}</span></p>` : html``;
 }
 

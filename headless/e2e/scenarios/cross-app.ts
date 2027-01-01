@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { Client } from '@flintpay/node';
+import { Flint } from '@flintpay/sdk';
 import { createHmac } from 'node:crypto';
 import type { Driver } from '../support/driver.ts';
 import type { Scenario } from './storefront.ts';
@@ -10,10 +10,10 @@ import { runChild } from '../support/child.ts';
 import { checkoutRoot } from '../support/private-files.ts';
 import { syncAppAudit, revocationCheckpoint, assertFreshRevocation, currentAppFamily } from '../support/audit-feed.ts';
 
-export async function buyerClient(d: Driver, customerId: string, sandbox: 'A' | 'B' = 'A'): Promise<Client> {
+export async function buyerClient(d: Driver, customerId: string, sandbox: 'A' | 'B' = 'A'): Promise<Flint> {
   const step = { name: `buyer-${customerId.replace(/[^a-zA-Z0-9_-]/g, '').slice(-40)}`, sandbox, operation: 'customerSessions.create', args: [{ customer_id: customerId, expires_in_seconds: 300 }], creates: [{ path: 'customer_session_id', type: 'customer_session', cleanup: 'customer_session', reviewAt: new Date(Date.now() + 3600_000).toISOString() }], purpose: 'public-buyer-assertions' };
   const response = await d.operator.execute(step);
-  return new Client({ baseUrl: d.config.apiOrigin, customerToken: response.data.secret, transport: pinnedFetch(), maxAttempts: 1 });
+  return new Flint({ baseUrl: d.config.apiOrigin, apiKey: null, fetch: pinnedFetch(), maxRetries: 0 }).with({ token: response.data.secret });
 }
 async function notFound(operation: Promise<unknown>): Promise<void> {
   const error = await operation.then(() => null, e => e); invariant(error?.status === 404, 'FOREIGN_RESOURCE_NOT_HIDDEN');
@@ -34,11 +34,11 @@ export const crossApp: Record<string, Scenario> = {
     const b = d.operator.clients.clients.B;
     await notFound(b.orders.get(order)); await notFound(b.customers.get(d.fixtures.buyers.b1.customerId)); await notFound(b.invoices.get(invoice));
     const buyer = await buyerClient(d, d.fixtures.buyers.b1b.customerId, 'B'); await notFound(buyer.me.getOrder(order));
-    const key = `fx-${d.config.run}-same-key-two-sandboxes`, args = [{ external_reference_id: key, line_items: [{ type: 'custom' as const, name: 'Isolation acceptance service', quantity: 1, unit_price_money: { amount: '100' as const, currency: 'USD' }, fulfillment: { requirement: 'none' as const }, tax: { taxable: true } }] }];
+    const key = `fx-${d.config.run}-same-key-two-sandboxes`, args = [{ external_reference_id: key, line_items: [{ type: 'custom' as const, name: 'Isolation acceptance service', quantity: 1, unit_price_money: { amount: 100 as const, currency: 'USD' }, fulfillment: { requirement: 'none' as const }, tax: { taxable: true } }] }];
     const ids: string[] = [];
     for (const sandbox of ['A', 'B'] as const) {
       const result = await d.operator.ledger.action('cross-sandbox-key', sandbox, 'orders.create', args, async durableKey => {
-        const c = await d.operator.clients.writable(sandbox); const r = await c.orders.create(args[0], { idempotencyKey: durableKey }); return { data: r, requestId: r.lastResponse.requestId };
+        const c = await d.operator.clients.writable(sandbox); const { data, response } = await c.orders.create(args[0], { idempotencyKey: durableKey }).withResponse(); return { data, requestId: response.requestId };
       }, async response => { await d.trackOrder(sandbox, response.data.order_id); }, key);
       ids.push(result.data.order_id);
     }
@@ -70,7 +70,7 @@ export const crossApp: Record<string, Scenario> = {
     const secret = process.env.E2E_WEBHOOK_SECRET; invariant(secret && secret.startsWith('whsec_'), 'RUN_WEBHOOK_SECRET_REQUIRED');
     const envelope = d.fixtures.values.signedWebhookEnvelope; invariant(envelope?.event_type === 'order.paid' && typeof envelope.data?.object?.order_id === 'string', 'PUBLISHED_WEBHOOK_ENVELOPE_REQUIRED');
     const checkoutRef = d.fixtures.values.webhookCheckoutRef; invariant(checkoutRef, 'WEBHOOK_OWNED_CHECKOUT_REQUIRED');
-    const body = JSON.stringify(envelope), id = `msg_${d.config.run}`, timestamp = Math.floor(Date.now() / 1000).toString();
+    const id = `whev_${d.config.run}`, body = JSON.stringify({ ...envelope, webhook_event_id: id }), timestamp = Math.floor(Date.now() / 1000).toString();
     const key = Buffer.from(secret.slice(6), 'base64'); const signature = createHmac('sha256', key).update(`${id}.${timestamp}.${body}`).digest('base64');
     const headers = { 'content-type': 'application/json', 'webhook-id': id, 'webhook-timestamp': timestamp, 'webhook-signature': `v1,${signature}` };
     const page = await d.page('webhooks'); await d.goto(page, d.sf(), '/');

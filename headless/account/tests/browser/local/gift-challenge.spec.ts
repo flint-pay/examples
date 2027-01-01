@@ -579,10 +579,10 @@ test.describe('B17 settlement and split', () => {
       const submits = (await harnessLog(request)).filter((entry) => entry.method === 'POST' && entry.path.endsWith('/pay/submit'));
       expect(submits).toHaveLength(1);
       expect(submits[0]!.body).toEqual({
-        approved_outstanding_money: { amount: '12000', currency: 'USD' },
+        approved_outstanding_money: { amount: 12000, currency: 'USD' },
         approved_collection_kind: 'settlement',
         approved_order_revision: 'rev_example_3',
-        approved_gift_card_money: { amount: '12000', currency: 'USD' },
+        approved_gift_card_money: { amount: 12000, currency: 'USD' },
       });
     });
   }
@@ -604,10 +604,10 @@ test.describe('B17 settlement and split', () => {
     const submits = (await harnessLog(request)).filter((entry) => entry.method === 'POST' && entry.path.endsWith('/pay/submit'));
     expect(submits[0]!.body).toEqual({
       credential: { kind: 'confirmation_token', value: 'ctoken_stub_1' },
-      approved_outstanding_money: { amount: '12000', currency: 'USD' },
+      approved_outstanding_money: { amount: 12000, currency: 'USD' },
       approved_collection_kind: 'processor',
       approved_order_revision: 'rev_example_3',
-      approved_gift_card_money: { amount: '2500', currency: 'USD' },
+      approved_gift_card_money: { amount: 2500, currency: 'USD' },
     });
   });
 

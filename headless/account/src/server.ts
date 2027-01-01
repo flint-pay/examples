@@ -15,5 +15,5 @@ const server=serve({fetch:app.fetch,port:config.port,hostname:new URL(config.app
 const sweep=setInterval(()=>sessions.sweep().catch(()=>console.warn(JSON.stringify({event:'session_sweep_failed'}))),600000);sweep.unref();
 console.info(JSON.stringify({event:'ready',origin:config.appOrigin,cards:readiness.cards,setupNeeded:readiness.setupNeeded}));
 let stopping=false;
-async function stop(){if(stopping)return;stopping=true;clearInterval(sweep);server.close(async()=>{await client.close();store.close();identity.close();});}
+async function stop(){if(stopping)return;stopping=true;clearInterval(sweep);server.close(()=>{store.close();identity.close();});}
 process.on('SIGINT',stop);process.on('SIGTERM',stop);

@@ -1,32 +1,31 @@
-import {errors} from '@flintpay/node';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import type {Client,CreateCustomerVerificationRequestInput,RequestOptions} from '@flintpay/node';
-import {SdkError} from '@flintpay/node';
+import type {Flint,CreateCustomerVerificationRequest,RequestOptions} from '@flintpay/sdk';
+import {FlintError} from '@flintpay/sdk';
 import {IdentityStore} from '../../src/identity/index.ts';
 import {IdentityBinding} from '../../src/flint/identity-binding.ts';
 import {createAuth} from '../../src/flint/auth.ts';
 
 function verificationClient(){
-  const calls:{key:string;body:CreateCustomerVerificationRequestInput}[]=[];
+  const calls:{key:string;body:CreateCustomerVerificationRequest}[]=[];
   const issued=new Map<string,{body:string;customer_verification_id:string}>();
-  const state={loseResponse:false,reject:undefined as SdkError|undefined,customerId:'example-customer',lists:0};
+  const state={loseResponse:false,reject:undefined as FlintError|undefined,customerId:'example-customer',lists:0};
   const client={
     customers:{list:async()=>{state.lists++;return {data:[{customer_id:state.customerId}]};}},
-    customerVerifications:{create:async(body:CreateCustomerVerificationRequestInput,options:RequestOptions<'merchant'>)=>{
+    customerVerifications:{create:async(body:CreateCustomerVerificationRequest,options:RequestOptions)=>{
       const key=options.idempotencyKey!;calls.push({key,body:structuredClone(body)});
-      assert.ok(key);assert.equal(options.apiKey,'local-fixture');assert.equal(options.authMode,undefined);
+      assert.ok(key);assert.equal(options.token,'local-fixture');
       if(state.reject)throw state.reject;
       let verification=issued.get(key);
       if(verification)assert.equal(verification.body,JSON.stringify(body),'an idempotency key must retain its original body');
       else{verification={body:JSON.stringify(body),customer_verification_id:`example-verification-${issued.size+1}`};issued.set(key,verification);}
-      if(state.loseResponse)throw new errors.ConnectionError('local lost response',{outcome:'unknown',retryAllowed:true});
+      if(state.loseResponse)throw new FlintError('local lost response',{code:'connection_error',outcome:'unknown',retry:'same_request'});
       return {customer_verification_id:verification.customer_verification_id};
     }},
-  } as unknown as Client;
+  } as unknown as Flint;
   return {client,calls,issued,state};
 }
 async function buyer(identity:IdentityStore){return identity.createUser('Example buyer','buyer@example.test','a long example password');}
@@ -104,7 +103,7 @@ test('definitive verification rejection releases its key so the next logical sen
   const identity=new IdentityStore(':memory:');const remote=verificationClient();
   try{
     const user=await buyer(identity);const session=identity.createSession(user.user_id);const binding=new IdentityBinding(remote.client,createAuth('local-fixture'),identity,'sandbox-A');
-    remote.state.reject=new errors.RateLimitError('local rejection',{outcome:'response',retryAllowed:false,...({status:429,headers:{},attempts:1,durationMs:1}),code:'CUSTOMER_VERIFICATION_RATE_LIMITED'});
+    remote.state.reject=new FlintError('local rejection',{status:429,code:'CUSTOMER_VERIFICATION_RATE_LIMITED',outcome:'not_applied',retry:'none'});
     await assert.rejects(binding.send(user,session.session));assert.equal(binding.verificationRequest(user)?.idempotency_key,null);
     remote.state.reject=undefined;await binding.send(user,session.session);assert.equal(remote.issued.size,1);assert.notEqual(remote.calls[0]!.key,remote.calls[1]!.key);assert.equal(binding.verificationRequest(user)?.sequence,2);
   }finally{identity.close();}
@@ -114,7 +113,7 @@ test('5xx and idempotency-in-progress verification responses retain the same log
   try{
     const user=await buyer(identity);const session=identity.createSession(user.user_id);const binding=new IdentityBinding(remote.client,createAuth('local-fixture'),identity,'sandbox-A');
     for(const [status,code] of [[503,'CUSTOMER_VERIFICATION_UNAVAILABLE'],[409,'IDEMPOTENCY_KEY_IN_PROGRESS']] as const){
-      remote.state.reject=new errors.ServerError('local uncertain response',{outcome:'response',retryAllowed:true,...({status,headers:{},attempts:1,durationMs:1}),code:code});await assert.rejects(binding.send(user,session.session));assert.ok(binding.verificationRequest(user)?.idempotency_key);
+      remote.state.reject=new FlintError('local uncertain response',{status,code,outcome:'unknown',retry:'same_request'});await assert.rejects(binding.send(user,session.session));assert.ok(binding.verificationRequest(user)?.idempotency_key);
     }
     remote.state.reject=undefined;await binding.send(user,session.session);assert.equal(new Set(remote.calls.map(call=>call.key)).size,1);assert.equal(remote.issued.size,1);assert.equal(binding.verificationRequest(user)?.sequence,1);
   }finally{identity.close();}

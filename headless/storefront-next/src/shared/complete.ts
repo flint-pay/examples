@@ -31,7 +31,7 @@ export function deriveCompleteState(state: CheckoutState): CompleteState {
 export function trialSetupNotStarted(state: CheckoutState): boolean {
   return state.kind === 'subscription'
     && !state.order.subscription_id
-    && BigInt(state.order.settlement_amounts?.outstanding_money?.amount ?? '1') === 0n
+    && state.order.settlement_amounts?.outstanding_money?.amount === 0
     && state.next === 'new_payment'
     && !['paid', 'partially_paid'].includes(state.session.status ?? '');
 }

@@ -1,4 +1,4 @@
-import type { SubscriptionPaymentRetry } from '@flintpay/node';
+import type { SubscriptionPaymentRetry } from '@flintpay/sdk';
 import { assertOneCharge } from './money.ts';
 import { invariant } from './safe.ts';
 

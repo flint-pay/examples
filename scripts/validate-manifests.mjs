@@ -61,9 +61,9 @@ export function validateManifest(manifest, id, packageJson, environmentSource) {
   }
   const needs = manifest.requires;
   requireCondition(needs && typeof needs === 'object', 'requires is required.');
-  requireCondition(['@flintpay/node', '@flintpay/js'].includes(needs.flint_sdk?.package) &&
+  requireCondition(['@flintpay/sdk', '@flintpay/js'].includes(needs.flint_sdk?.package) &&
     /^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?(?:\+[a-z0-9.-]+)?$/i.test(needs.flint_sdk?.version ?? ''),
-  'requires.flint_sdk must pin an exact published @flintpay/node or @flintpay/js version.');
+  'requires.flint_sdk must pin an exact published @flintpay/sdk or @flintpay/js version.');
   for (const field of ['stripe_js', 'second_sandbox']) requireCondition(typeof needs[field] === 'boolean', `requires.${field} must be boolean.`);
   requireCondition(needs.stripe_test_mode === true, 'Only Stripe test mode is supported.');
   enumValue(needs.sandbox, ['any', 'dedicated'], 'requires.sandbox');

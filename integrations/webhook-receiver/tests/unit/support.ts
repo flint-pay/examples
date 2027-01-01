@@ -1,25 +1,26 @@
-import {webhookOrder} from './webhook-fixtures.ts';
 import { createHmac, randomBytes } from 'node:crypto';
-import { Client } from '@flintpay/node';
-import type { Envelope } from '../../src/events.ts';
+import { API_VERSION, Flint } from '@flintpay/sdk';
 
 /** A fresh signing secret for each test. Secrets are never committed, not even fake ones. */
 export const newSecret = () => `whsec_${randomBytes(32).toString('base64')}`;
 
-/** The real SDK client. verifyWebhook runs locally and makes no request. */
-export const sdk = () => new Client({ baseUrl: 'https://api.staging.withflintpay.com' });
+/** The real SDK client. Verification runs locally and makes no request. */
+export const sdk = () => new Flint({ baseUrl: 'https://api.staging.withflintpay.com' });
 
-export function envelope(overrides: Partial<Envelope> & Record<string, unknown> = {}) {
-  return {test:false,
-    event_source:'merchant',sandbox_id:'sandbox_example',api_version: '2026-10-01',
+export function envelope(overrides: Record<string, unknown> = {}) {
+  return {
+    test: false,
+    event_source: 'merchant',
+    sandbox_id: 'sandbox_example',
+    api_version: API_VERSION,
     webhook_event_id: 'whev_example_one',
     event_type: 'order.paid',
-    payload_version: 1,
+    payload_version: 2,
     mode: 'test',
     merchant_id: 'mer_example',
     created_at: '2026-10-15T12:00:00Z',
     request: null,
-    data: { object: webhookOrder('ord_example_one') },
+    data: { object: { order_id: 'ord_example_one' } },
     ...overrides,
   };
 }

@@ -1,13 +1,13 @@
-import type {Client,CustomerSessionWithSecret,RequestOptions} from '@flintpay/node';
+import type {Flint,CustomerSessionWithSecret,RequestOptions} from '@flintpay/sdk';
 import type {Config} from '../config.ts';
 import {IdentityStore,digest} from '../identity/index.ts';
 import type {User,CustomerVault} from '../identity/index.ts';
 import {ResourceLocks} from '../store/db.ts';
 import type {Auth} from './auth.ts';
-import {LocalError,credentialRejected,sdkReason} from './errors.ts';
+import {LocalError,credentialRejected} from './errors.ts';
 export class CustomerSessions {
-  identity:IdentityStore;client:Client;auth:Auth;config:Config;sandboxId:string;locks:ResourceLocks;
-  constructor(identity:IdentityStore,client:Client,auth:Auth,config:Config,sandboxId:string){this.identity=identity;this.client=client;this.auth=auth;this.config=config;this.sandboxId=sandboxId;this.locks=new ResourceLocks(identity.db);identity.db.exec('CREATE TABLE IF NOT EXISTS account_customer_session_generation(user_id TEXT NOT NULL,sandbox_id TEXT NOT NULL,generation INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(user_id,sandbox_id)); CREATE TABLE IF NOT EXISTS account_pending_revocations(customer_session_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,sandbox_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,created_at INTEGER NOT NULL)');}
+  identity:IdentityStore;client:Flint;auth:Auth;config:Config;sandboxId:string;locks:ResourceLocks;
+  constructor(identity:IdentityStore,client:Flint,auth:Auth,config:Config,sandboxId:string){this.identity=identity;this.client=client;this.auth=auth;this.config=config;this.sandboxId=sandboxId;this.locks=new ResourceLocks(identity.db);identity.db.exec('CREATE TABLE IF NOT EXISTS account_customer_session_generation(user_id TEXT NOT NULL,sandbox_id TEXT NOT NULL,generation INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(user_id,sandbox_id)); CREATE TABLE IF NOT EXISTS account_pending_revocations(customer_session_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,sandbox_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,created_at INTEGER NOT NULL)');}
   save(user:User,session:CustomerSessionWithSecret):CustomerVault {
     // A replay by another credential withholds the secret and refresh token, so it can't be stored.
     if(session.customer_id!==user.flint_customer_id||!session.secret||!session.refresh_token)throw new LocalError('INVALID_CUSTOMER_SESSION',401);
@@ -29,7 +29,7 @@ export class CustomerSessions {
   }
   async handle(user:User,error:unknown,refreshing=false,merchantCall=false):Promise<never>{
     // Flint answers every rejected customer credential with INVALID_CREDENTIAL; a revoked refresh token means it was reused.
-    if(refreshing&&credentialRejected(error)&&sdkReason(error)==='revoked'){
+    if(refreshing&&credentialRejected(error)&&error.details[0]?.reason==='revoked'){
       // The binding comes from verified local identity, never a caller's customer selector.
       await this.client.customers.revokeSessions(user.flint_customer_id!,undefined,this.auth.merchant(this.identity.actionKey(`revoke-reused:${user.user_id}:${digest(this.identity.vault(user.user_id,this.sandboxId)?.refresh_token??'')}`))).catch(()=>{});
       console.warn(JSON.stringify({event:'customer_session_refresh_reused'}));
@@ -63,16 +63,16 @@ export class CustomerSessions {
         return this.handle(user,error,refreshing,!vault);}
     });
   }
-  async call<T>(user:User,fn:(options:RequestOptions<'customer'>)=>Promise<T>,key?:string):Promise<T>{
+  async call<T>(user:User,fn:(options:RequestOptions)=>Promise<T>,key?:string):Promise<T>{
     let vault=await this.vault(user);
     let generation=this.generation(user);
-    try{return await fn(key?this.auth.customer(vault.secret,key):this.auth.customer(vault.secret));}
+    try{return await fn(this.auth.customer(vault.secret,key));}
     catch(error){
       if(credentialRejected(error)){
         // An expired secret refreshes in place; any other rejection means the session itself is gone.
-        vault=sdkReason(error)==='expired'?await this.vault(user,vault.secret):await this.replacementAfterFailure(user,vault,generation,error);
+        vault=error.details[0]?.reason==='expired'?await this.vault(user,vault.secret):await this.replacementAfterFailure(user,vault,generation,error);
         generation=this.generation(user);
-        try{return await fn(key?this.auth.customer(vault.secret,key):this.auth.customer(vault.secret));}catch(retryError){
+        try{return await fn(this.auth.customer(vault.secret,key));}catch(retryError){
           if(credentialRejected(retryError)){await this.replacementAfterFailure(user,vault,generation,retryError);throw new LocalError('SESSION_ENDED',401);}
           return this.handle(user,retryError);
         }

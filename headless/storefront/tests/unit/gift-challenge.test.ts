@@ -1,25 +1,26 @@
 import test from 'node:test';
 import {readdirSync,readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-import {SdkError} from '@flintpay/node';
+import {FlintError} from '@flintpay/sdk';
 import {flintError} from './support/flint-error.ts';
-import type {CheckoutSession} from '@flintpay/node';
+import type {CheckoutSession} from '@flintpay/sdk';
 import {trustedChallengeUrl,challengeFromError,confirmWithSession,newChallengeId,sessionTag,validProof,challengeOrigin} from '../../src/flint/gift-challenge.ts';
 import {readConfig} from '../../src/config.ts';
 import {securityHeaders} from '../../src/security/headers.ts';
 import {safeSession,buyerSafe} from '../../src/flint/projection.ts';
 import {redact} from '../../src/security/log.ts';
 const origin='https://checkout.staging.withflintpay.com',url=`${origin}/gift-card-challenge/gccf_fixture.token`;
-// Flint answers the challenge with 409: the reason is the first detail's, and the remediation is the error's own.
 type Fixture={reason?:string;remediation?:{retry:string;next_actions?:unknown[]}|null};
-const error=(fixture:Fixture,status=409,code='GIFT_CARD_CHALLENGE_REQUIRED')=>flintError(status,code,fixture.reason?{reason:fixture.reason}:{},fixture.remediation===undefined?{retry:'none'}:fixture.remediation);
+const error=(fixture:Fixture,status=409,code='GIFT_CARD_CHALLENGE_REQUIRED')=>flintError(status,code,fixture);
 const details=(reason='proof_required',urls=[url]):Fixture=>({reason,remediation:{retry:'none',next_actions:urls.map(url=>({action_type:'complete_gift_card_challenge',url}))}});
 test('U1 exact trusted URLs reject ambiguous serialization, hosts, paths and authority',()=>{
   assert.equal(trustedChallengeUrl(url,origin),url);assert.equal(trustedChallengeUrl('https://checkout.withflintpay.com/gift-card-challenge/token','https://checkout.withflintpay.com'),'https://checkout.withflintpay.com/gift-card-challenge/token');
   for(const raw of [null,42,url.replace('https:','http:'),url.replace('checkout.staging','CHECKOUT.STAGING'),url.replace('checkout.staging.withflintpay.com','checkout.staging.withflintpay.com.evil.example'),url.replace('checkout.staging','api.staging'),url.replace('staging.',''),url.replace('https://','https://user@'),url.replace('.com/','.com:443/'),url+'?x=1',url+'#x',origin+'/gift-card-challenge',origin+'/gift-card-challenge/',origin+'/prefix/gift-card-challenge/token',url+'/extra',origin+'/gift-card-challenge/%74oken',origin+'/gift-card-challenge/'+ 'x'.repeat(257),'x'.repeat(2049)])assert.equal(trustedChallengeUrl(raw,origin),null,String(raw));
 });
-test('U2 challenge reason and remediation are read from SdkError.details and fail closed',()=>{
+test('U2 challenge reason and remediation are read from Flint error details and fail closed',()=>{
   for(const reason of ['proof_required','proof_rejected'])assert.deepEqual(challengeFromError(error(details(reason)),origin),{kind:'challenge',reason,url});
+  const topLevel=flintError(409,'GIFT_CARD_CHALLENGE_REQUIRED',{reason:'proof_required'},details().remediation);
+  assert.deepEqual(challengeFromError(topLevel,origin),{kind:'challenge',reason:'proof_required',url});
   assert.deepEqual(challengeFromError(error({reason:'page_origin_required'}),origin),{kind:'origin_required'});
   for(const value of [{},{reason:'future_reason'}])assert.deepEqual(challengeFromError(error(value),origin),{kind:'unavailable',cause:'reason_unknown'});
   for(const value of [details('proof_required',[]),details('proof_required',[url,url]),{reason:'proof_required',remediation:{retry:'none',next_actions:[{action_type:'other',url}]}}])assert.deepEqual(challengeFromError(error(value),origin),{kind:'unavailable',cause:'next_action_missing'});

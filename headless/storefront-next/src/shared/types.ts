@@ -3,9 +3,12 @@
 // only the fields a view uses, so the app can pass the SDK objects through.
 // Everything is optional where the Flint schema marks it optional.
 
+import type { Money, ProductVariant } from '@flintpay/sdk';
+import type { CatalogItem, CatalogPlan as PlanItem } from '../server/flint/catalog.ts';
 import type { CheckoutLoyalty } from './loyalty.ts';
 
-export type Money = { amount: string; currency: string };
+export type { Money, ProductVariant, CatalogItem, PlanItem };
+export type { SubscriptionPlan } from '@flintpay/sdk';
 
 export interface GiftChallengeView {
   challenge_id: string;
@@ -15,98 +18,11 @@ export interface GiftChallengeView {
   expires_in_seconds: number;
 }
 
-export interface GiftChallengeRequest {
-  challenge_id: string;
-  gift_card_code: string;
-  proof: string;
-}
-
 export interface GiftChallengeBoot {
   origin: string;
   slow_after_ms: 60000;
   max_mounts: 3;
 }
-
-export type PageId =
-  | 'sf-home'
-  | 'sf-product'
-  | 'sf-cart'
-  | 'sf-subscribe'
-  | 'sf-checkout'
-  | 'sf-complete'
-  | 'sign-in'
-  | 'sign-up'
-  | 'verify-email'
-  | 'return-elsewhere'
-  | 'not-found'
-  | 'error';
-
-export type FieldErrors = Record<string, string>;
-
-export type PageError = {
-  kind?: string;
-  code?: string;
-  message_key?: string;
-  request_id?: string;
-};
-
-export type PageContext<D = Record<string, unknown>> = {
-  storeName: string;
-  csrf: string;
-  user: { name: string; email: string } | null;
-  cartCount: number;
-  accountOrigin: string | null;
-  appOrigin: string;
-  giftChallengeOrigin?: string;
-  data: D;
-  /** Copy keys. `key:value` passes one parameter, for example `email_confirmed_linked:3`. */
-  notices: string[];
-  error?: PageError;
-  /** Optional extras for form pages: values to refill and per-field copy keys. */
-  form?: { values?: Record<string, string>; errors?: FieldErrors };
-  /** Current path with query, used for the account menu and sign-in links. */
-  path?: string;
-};
-
-export type FlintImage = { url: string; alt?: string };
-
-export type ProductVariant = {
-  variant_id: string;
-  name?: string;
-  sku?: string;
-  is_available_for_sale?: boolean;
-  unit_price_money: Money | null;
-  selected_options?: { option_name: string; value: string }[];
-  metadata?: Record<string, string>;
-};
-
-export type Product = {
-  product_id: string;
-  name: string;
-  description?: string;
-  product_type: string;
-  is_available_for_sale?: boolean;
-  price_range?: { min_unit_price_money: Money | null; max_unit_price_money: Money | null } | null;
-  metadata?: Record<string, string>;
-};
-
-export type CatalogItem = { slug: string; product: Product; variants: ProductVariant[] };
-
-export type SubscriptionPlan = {
-  subscription_plan_id: string;
-  name: string;
-  description?: string;
-  currency: string;
-  billing_interval: string;
-  billing_interval_count: number;
-  trial_period_days?: number;
-  setup_fee_money?: Money | null;
-  contract_term_months?: number;
-  early_termination_fee_money?: Money | null;
-  line_items?: { quantity: number; unit_price_money?: Money | null }[];
-};
-
-export type PlanItem = { slug: string; plan: SubscriptionPlan };
 
 export type CartLine = {
   line_id: string;
@@ -115,25 +31,12 @@ export type CartLine = {
   variant: ProductVariant;
 };
 
-export type HomeData = {
-  products: CatalogItem[];
-  plans: PlanItem[];
-  cards?: string;
-  setupNeeded?: boolean;
-  /** Set when the catalog read failed. */
-  loadFailed?: boolean;
-};
-
-export type ProductData = { item: CatalogItem | null; loadFailed?: boolean };
-
 export type CartData = {
   cart: { cart_id?: string; lines: CartLine[]; subtotal_money: Money | null };
   /** When an open checkout exists and an attempt is in progress, the cart is locked. */
   locked?: boolean;
   checkoutRef?: string | null;
 };
-
-export type SubscribeData = { item: PlanItem | null; loadFailed?: boolean };
 
 // ----- Checkout -----
 
@@ -439,22 +342,4 @@ export type CheckoutState = {
   loyalty?: CheckoutLoyalty | null;
   /** Optional app-owned buyer details the server keeps outside Flint. */
   buyer?: { name?: string; email_locked?: boolean; signed_in_email?: string } | null;
-};
-
-export type CheckoutData = { state: CheckoutState };
-
-export type GiftApplyResponse =
-  | { state: CheckoutState; gift_challenge?: GiftChallengeView }
-  | { error: PageError; state?: CheckoutState };
-
-export type CompleteData = {
-  state: CheckoutState;
-  paidSignal?: boolean;
-  accountUrl?: string | null;
-};
-
-export type IdentityData = {
-  next?: string;
-  email?: string;
-  verification?: { status: 'idle' | 'code_sent'; sentAt?: number | string } | null;
 };

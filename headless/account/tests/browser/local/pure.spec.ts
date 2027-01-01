@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { errorMessage, fieldMessage, fill, noticeText, declineMessage, plural } from '../../../src/copy.ts';
-import { addressLines, countOf, formatDate, formatDateTime, path as safePath, safeExternalUrl, safeJson } from '../../../src/views/format.ts';
+import { addressLines, formatDate, formatDateTime, path as safePath, safeExternalUrl, safeJson } from '../../../src/views/format.ts';
 import { isPageId, renderPage } from '../../../src/views/index.ts';
 import { acceptsNewPayment, derivePhase, payBlocker, shouldDropAffirm, workFor } from '../../../public/js/payment-phase.js';
 import { addMoney, formatMoney, isZero, minorToDecimal, sameMoney, stripeAmount } from '../../../public/js/money.js';
@@ -27,26 +27,27 @@ test.describe('money', () => {
   test('formats exact minor units without rounding', () => {
     expect(formatMoney(usd(1800))).toBe('$18.00');
     expect(formatMoney(usd(5))).toBe('$0.05');
-    expect(formatMoney({ amount: '-250', currency: 'USD' })).toBe('-$2.50');
-    expect(formatMoney({ amount: '1500', currency: 'JPY' })).toBe('¥1,500');
-    expect(formatMoney({ amount: '123456789012345678', currency: 'USD' })).toBe('$1,234,567,890,123,456.78');
+    expect(formatMoney({ amount: -250, currency: 'USD' })).toBe('-$2.50');
+    expect(formatMoney({ amount: 1500, currency: 'JPY' })).toBe('¥1,500');
+    expect(formatMoney({ amount: 1234567890123456, currency: 'USD' })).toBe('$12,345,678,901,234.56');
     expect(formatMoney(undefined)).toBe('');
   });
   test('splits minor units by fraction digits', () => {
-    expect(minorToDecimal('100', 2)).toBe('1.00');
-    expect(minorToDecimal('7', 2)).toBe('0.07');
-    expect(minorToDecimal('12', 0)).toBe('12');
-    expect(minorToDecimal('abc', 2)).toBeNull();
+    expect(minorToDecimal(100, 2)).toBe('1.00');
+    expect(minorToDecimal(7, 2)).toBe('0.07');
+    expect(minorToDecimal(12, 0)).toBe('12');
+    expect(minorToDecimal(NaN, 2)).toBeNull();
   });
   test('stripeAmount only accepts safe integers', () => {
     expect(stripeAmount(usd(12000))).toBe(12000);
-    expect(stripeAmount({ amount: '99999999999999999999', currency: 'USD' })).toBeNull();
-    expect(stripeAmount({ amount: '-1', currency: 'USD' })).toBeNull();
+    expect(stripeAmount({ amount: Number.MAX_SAFE_INTEGER + 1, currency: 'USD' })).toBeNull();
+    expect(stripeAmount({ amount: -1, currency: 'USD' })).toBeNull();
   });
-  test('adds and compares with BigInt', () => {
-    expect(addMoney(usd('9007199254740993'), usd(1))).toEqual({ amount: '9007199254740994', currency: 'USD' });
-    expect(addMoney(usd(1), { amount: '1', currency: 'EUR' })).toBeNull();
-    expect(sameMoney(usd(5), usd('5'))).toBe(true);
+  test('adds and compares integer amounts', () => {
+    expect(addMoney(usd(Number.MAX_SAFE_INTEGER), usd(1))).toBeNull();
+    expect(addMoney(usd(2), usd(1))).toEqual(usd(3));
+    expect(addMoney(usd(1), { amount: 1, currency: 'EUR' })).toBeNull();
+    expect(sameMoney(usd(5), usd(5))).toBe(true);
     expect(isZero(usd(0))).toBe(true);
     expect(isZero(usd(1))).toBe(false);
   });
@@ -208,8 +209,6 @@ test.describe('format helpers', () => {
   });
   test('address lines skip empty parts', () => {
     expect(addressLines({ line1: '1 Main', city: 'Austin', state: 'TX', postal_code: '78701', country: 'US' })).toEqual(['1 Main', 'Austin, TX 78701']);
-    expect(countOf('12')).toBe(12);
-    expect(countOf('x')).toBe(0);
   });
 });
 

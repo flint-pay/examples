@@ -12,7 +12,7 @@ import type { SealedCredential, VaultSnapshot } from '../support/app-vault.ts';
 import { runChild } from '../support/child.ts';
 import { checkoutRoot } from '../support/private-files.ts';
 import { join } from 'node:path';
-import type { Client, SubscriptionPaymentRetry } from '@flintpay/node';
+import type { Flint, SubscriptionPaymentRetry } from '@flintpay/sdk';
 import { syncAppAudit, revocationCheckpoint, assertFreshRevocation } from '../support/audit-feed.ts';
 import { assertExclusiveRetryStart, assertRetrySettlement } from '../support/account-retry.ts';
 
@@ -179,13 +179,13 @@ export const account: Record<string, Scenario> = {
     const subscriptions = d.operator.clients.clients.A.subscriptions;
     await expect.poll(async () => (await subscriptions.get(id)).payment_method_id, { timeout: 60_000, message: 'SUBSCRIPTION_METHOD_NOT_CHANGED' }).toBe(method);
     const before: string[] = [];
-    for await (const retry of subscriptions.listPaymentRetriesItems(id, { page_size: 100 })) before.push(retry.subscription_payment_retry_id);
+    for await (const retry of subscriptions.listPaymentRetries(id, { page_size: 100 })) before.push(retry.subscription_payment_retry_id);
     const responses = await Promise.all([
       d.job(page, `/subscriptions/${id}/retry-payment`, {}, { action: 'ac08-retry-primary' }),
       d.job(page, `/subscriptions/${id}/retry-payment`, {}, { action: 'ac08-retry-competing' }),
     ]);
     const retries: SubscriptionPaymentRetry[] = [];
-    for await (const retry of subscriptions.listPaymentRetriesItems(id, { page_size: 100 })) retries.push(retry);
+    for await (const retry of subscriptions.listPaymentRetries(id, { page_size: 100 })) retries.push(retry);
     const retryId = assertExclusiveRetryStart(id, before, responses, retries);
     await d.track('A', 'subscription_payment_retry', retryId, 'review'); d.requireOwned('A', retryId);
     await expect.poll(async () => (await subscriptions.getPaymentRetry(id, retryId)).status, { timeout: 60_000, message: 'RETRY_NOT_SUCCEEDED' }).toBe('succeeded');
@@ -241,7 +241,7 @@ export const account: Record<string, Scenario> = {
   },
   'AC-12': async d => {
     const page = await signed(d), after = new Date(); d.requireOwned('A', d.fixtures.buyers.b1.customerId!);
-    const issued = await d.operator.issueGiftCard('account-gift', '2500', d.fixtures.buyers.b1.email), id = issued.gift_card.gift_card_id;
+    const issued = await d.operator.issueGiftCard('account-gift', 2500, d.fixtures.buyers.b1.email), id = issued.gift_card.gift_card_id;
     const code = issued.code ?? issued.gift_card_code; invariant(code, 'GIFT_CODE_REQUIRED'); d.scanner.addGift(code);
     const mail = await d.email('b1', after, 'gift_card_notification'), link = d.emailLink(mail, 'flint_hosted_gift_recipient_access');
     const token = new URLSearchParams(new URL(link).hash.slice(1)).get('token'); invariant(token, 'GIFT_RECIPIENT_TOKEN_REQUIRED'); d.scanner.addGift(token);
@@ -316,7 +316,7 @@ export function assertRefreshRotation(d: Driver, checkpoint: number, familyId: s
   invariant(events.length === 1 && events[0].status === 200 && Number.isFinite(events[0].resolvedAt), 'APP_AUTOMATIC_REFRESH_NOT_OBSERVED');
   invariant(d.appResources.some(e => e.app === 'accountA' && e.type === 'customer_session' && e.id === familyId && e.timestamp >= events[0].timestamp && e.timestamp <= events[0].resolvedAt!), 'APP_REFRESH_FAMILY_CHANGED');
 }
-export async function replayAppRefresh(d: Driver, anonymous: Pick<Client, 'customerSessions'>, oldToken: SealedCredential, familyId: string): Promise<void> {
+export async function replayAppRefresh(d: Driver, anonymous: Pick<Flint, 'customerSessions'>, oldToken: SealedCredential, familyId: string): Promise<void> {
   const ledger = d.operator.ledger, customerId = d.fixtures.buyers.b1.customerId!;
   d.requireOwned('A', familyId); d.requireOwned('A', customerId);
   let failure: ReturnType<typeof apiFailure> | undefined;
@@ -338,12 +338,12 @@ export async function replayAppRefresh(d: Driver, anonymous: Pick<Client, 'custo
   }
   invariant(failure.status === 401 && failure.code === 'CUSTOMER_SESSION_REFRESH_REUSED' && ledger.state.actions['A:ac15-superseded-refresh-replay'].phase === 'rejected', 'APP_SUPERSEDED_REFRESH_REPLAY_NOT_REUSED');
 }
-export async function assertAppSecretInvalid(anonymous: Pick<Client, 'me'>, secret: SealedCredential, code: string): Promise<void> {
-  const invalid = await secret.use(customerToken => sessionCall(() => anonymous.me.get(undefined, { customerToken }))).then(() => undefined, apiFailure);
+export async function assertAppSecretInvalid(anonymous: Pick<Flint, 'me'>, secret: SealedCredential, code: string): Promise<void> {
+  const invalid = await secret.use(customerToken => sessionCall(() => anonymous.me.get(undefined, { token: customerToken }))).then(() => undefined, apiFailure);
   invariant(invalid?.status === 404 && invalid.code === 'CUSTOMER_SESSION_NOT_FOUND', code);
 }
 type RowReader = Pick<AppVault, 'metadata' | 'readVault' | 'count'>;
-type RefreshPorts = { reader: RowReader; anonymous: Pick<Client, 'customerSessions' | 'me'>; now: () => number; wait: (ms: number) => Promise<void>; sync: () => Promise<void>; verify: () => Promise<unknown>; scan: () => Promise<void> };
+type RefreshPorts = { reader: RowReader; anonymous: Pick<Flint, 'customerSessions' | 'me'>; now: () => number; wait: (ms: number) => Promise<void>; sync: () => Promise<void>; verify: () => Promise<unknown>; scan: () => Promise<void> };
 async function appRefreshAcceptance(d: Driver): Promise<string[]> {
   const reader = new AppVault(d, 'AC-15');
   return runAppRefreshTransition(d, { reader, anonymous: anonymousSessionClient(d.operator.clients.requestIds), now: () => Date.now(), wait: ms => new Promise(resolve => setTimeout(resolve, ms)), sync: () => syncAppAudit(d), verify: () => verifyVaultAuthority(d, 'AC-15'), scan: () => assertVaultScans(d, reader.scanner) });
@@ -411,7 +411,7 @@ export async function runAppSignoutTransition(d: Driver, ports: SignoutPorts): P
   const page = await d.page('app-vault-ac16'); await d.login(page, 'b1'); await d.goto(page, d.config.origins.accountA, '/'); await expect(page.getByTestId('ac-home')).toBeVisible();
   let current: VaultSnapshot | undefined = await reader.readVault(); const familyId = current.familyId;
   let secret: SealedCredential | undefined = current.secret; current = undefined;
-  const positive = await secret.use(customerToken => sessionCall(() => anonymous.me.get(undefined, { customerToken })));
+  const positive = await secret.use(customerToken => sessionCall(() => anonymous.me.get(undefined, { token: customerToken })));
   invariant(positive.customer_id === d.fixtures.buyers.b1.customerId, 'OLD_APP_SECRET_POSITIVE_CONTROL_REQUIRED');
   const sessions = await reader.count('sessionCount'), checkpoint = await ports.sync().then(() => d.revocations.length);
   const negatives = [
