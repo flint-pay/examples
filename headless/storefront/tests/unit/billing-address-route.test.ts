@@ -263,7 +263,7 @@ test('a lost tax response replays its key after customer persistence without rep
 
 test('the installed SDK serializes a versioned saved address update with its own idempotency key',async()=>{
   let request:Request|undefined;
-  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch:async(input,init)=>{
+  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch: async(input,init)=>{
     request=new Request(input,init);return new Response(JSON.stringify({error:flintErrorBody(409,'VERSION_CONFLICT',{param:'expected_version'},{retry:'after_refresh'})}),{status:409,headers:{'Content-Type':'application/json'}});
   }});
   await assert.rejects(()=>client.customers.updateAddress('fixture-customer','addr_1',{address,expected_version:7},{token:'local-billing-fixture',idempotencyKey:'billing-fixture-key-customer'}),{code:'VERSION_CONFLICT'});
@@ -273,7 +273,7 @@ test('the installed SDK serializes a versioned saved address update with its own
 
 test('the installed SDK serializes a saved default billing address with its own idempotency key',async()=>{
   let request:Request|undefined;
-  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch:async(input,init)=>{
+  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch: async(input,init)=>{
     request=new Request(input,init);return new Response(JSON.stringify({error:flintErrorBody(409,'RESOURCE_IN_USE')}),{status:409,headers:{'Content-Type':'application/json'}});
   }});
   await assert.rejects(()=>client.customers.createAddress('fixture-customer',{address,recipient_name:'Example buyer',is_default_billing:true},{token:'local-billing-fixture',idempotencyKey:'billing-fixture-key-customer'}),{code:'RESOURCE_IN_USE'});
@@ -283,7 +283,7 @@ test('the installed SDK serializes a saved default billing address with its own 
 
 test('the installed SDK serializes the existing sparse tax update and checkout idempotency headers',async()=>{
   let request:Request|undefined;
-  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch:async(input,init)=>{
+  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch: async(input,init)=>{
     request=new Request(input,init);
     return new Response(JSON.stringify({error:flintErrorBody(400,'INVALID_REQUEST',{code:'INVALID_VALUE',param:'tax.location.address'})}),{status:400,headers:{'Content-Type':'application/json'}});
   }});

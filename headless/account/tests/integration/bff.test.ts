@@ -141,7 +141,7 @@ test('published buyer SDK data reaches gift history and order summaries through 
     '/v1/me/refunds':{data:[]},'/v1/me/shipments':{data:[]},'/v1/me/packages':{data:[]},'/v1/me/fulfillment-events':{data:[]}
   };
   const requests:URL[]=[];
-  const client=new Flint({baseUrl:config.apiBaseUrl,maxRetries:0,fetch:async(input,init)=>{
+  const client=new Flint({baseUrl:config.apiBaseUrl,maxRetries:0,fetch: async(input,init)=>{
     const url=new URL(String(input)),headers=new Headers(init?.headers);requests.push(url);
     assert.equal(headers.get('Authorization'),'Bearer example customer authority');assert.equal(headers.get('X-API-Key'),null);assert.equal(headers.get('X-Checkout-Session-ID'),null);assert.equal(headers.get('X-Checkout-Session-Secret'),null);
     assert.ok(Object.hasOwn(replies,url.pathname),url.pathname);

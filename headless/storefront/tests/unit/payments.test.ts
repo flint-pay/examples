@@ -71,7 +71,7 @@ test('a saved payment with string amounts replays its key and integer minor unit
   const store=new Store(':memory:');
   try{
     const row=record(store);
-    const client=new Flint({fetch:async(input,init)=>{
+    const client=new Flint({fetch: async(input,init)=>{
       const request=new Request(input,init);
       assert.equal(request.headers.get('Idempotency-Key'),'pay-example-checkout-1');
       assert.deepEqual(await request.json(),{action:'pay',expected_outstanding_money:money(1800)});

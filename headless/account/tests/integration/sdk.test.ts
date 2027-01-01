@@ -10,7 +10,7 @@ import {PaymentEngine} from '../../src/payments/engine.ts';
 
 test('published SDK emits only the named authority and preserves list envelopes',async()=>{
   const requests:{path:string;headers:Headers}[]=[];
-  const client=new Flint({baseUrl:'https://api.staging.withflintpay.com',maxRetries:0,fetch:async(input,init)=>{
+  const client=new Flint({baseUrl:'https://api.staging.withflintpay.com',maxRetries:0,fetch: async(input,init)=>{
     const url=new URL(String(input)),headers=new Headers(init?.headers);requests.push({path:url.pathname,headers});
     return new Response(JSON.stringify({data:[],next_page_token:'example-page',request_id:`req_${'0'.repeat(26)}`}),{headers:{'Content-Type':'application/json','Flint-Mode':'test','Flint-Sandbox-ID':'sandbox_example'}});
   }});
@@ -29,14 +29,14 @@ test('client refuses a live response before decoding any buyer data',async()=>{
 });
 test('binary published PDF binding keeps opaque bytes and customer authority',async()=>{
   const bytes=new Uint8Array([37,80,68,70,45,255]);
-  const client=new Flint({baseUrl:'https://api.staging.withflintpay.com',fetch:async(_input,init)=>{assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer flint_cses_PLACEHOLDER');return new Response(bytes,{headers:{'Content-Type':'application/pdf'}});}});
+  const client=new Flint({baseUrl:'https://api.staging.withflintpay.com',fetch: async(_input,init)=>{assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer flint_cses_PLACEHOLDER');return new Response(bytes,{headers:{'Content-Type':'application/pdf'}});}});
   const response=await client.me.getInvoicePDF('inv_example',undefined,{token:'flint_cses_PLACEHOLDER'});assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);
 });
 test('requires-action card and Affirm legs retain payment options using published SDK checkout reads',async()=>{
   const money={amount:1000 as const,currency:'USD'};
   for(const paymentOption of ['card','affirm'])for(const source of ['summary','lookup']){
     const store=new Store(':memory:'),paths:string[]=[];
-    const client=new Flint({baseUrl:'https://api.staging.withflintpay.com',maxRetries:0,fetch:async(input,init)=>{
+    const client=new Flint({baseUrl:'https://api.staging.withflintpay.com',maxRetries:0,fetch: async(input,init)=>{
       const url=new URL(String(input)),headers=new Headers(init?.headers);paths.push(url.pathname);
       assert.equal(headers.get('Authorization'),'Bearer example checkout authority');assert.equal(headers.get('X-API-Key'),null);assert.equal(headers.get('X-Checkout-Session-ID'),null);assert.equal(headers.get('X-Checkout-Session-Secret'),null);
       assert.ok(['/v1/payment-intents/intent_example','/v1/checkout-sessions/session_example'].includes(url.pathname),url.pathname);

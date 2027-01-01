@@ -14,7 +14,7 @@ function localApi(initial:CustomerAccountSettings|null={mode:'flint_hosted'}){
   const attempts:{body:Write;key:string}[]=[],cache=new Map<string,{body:string;response:string}>();
   const request_id=`req_${'0'.repeat(26)}`,headers={'Content-Type':'application/json','Flint-Mode':'test','Flint-Sandbox-ID':'sandbox_example'};
   const resource=()=>({merchant_id:'mer_example',created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',settings_id:'settings_example',settings_scope:'merchant',tax_identity:null,checkout:{default_delivery_methods:{mode:'all_active'}},version,...(account?{customer_account:account}:{})});
-  const client=new Flint({baseUrl:config.apiBaseUrl,maxRetries:0,fetch:async(input,init)=>{
+  const client=new Flint({baseUrl:config.apiBaseUrl,maxRetries:0,fetch: async(input,init)=>{
     const path=new URL(String(input)).pathname;
     assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer flint_test_PLACEHOLDER');
     const requirements={currently_due:[],eventually_due:[],past_due:[],pending_verification:[],upcoming_due:[],errors:[]};
@@ -59,7 +59,7 @@ test('absent customer_account snapshots explicit absence and restores it with th
   await runSetup(api.client,config,['--restore='+temp.path]);assert.equal(api.attempts.length,3);assert.equal(api.writes(),2);
 });
 test('published SDK sends explicit null clearing and serializes expected_version numerically',async()=>{
-  let calls=0;const client=new Flint({baseUrl:config.apiBaseUrl,maxRetries:0,fetch:async(input,init)=>{
+  let calls=0;const client=new Flint({baseUrl:config.apiBaseUrl,maxRetries:0,fetch: async(input,init)=>{
     calls++;assert.equal(new URL(String(input)).pathname,'/v1/settings');assert.equal(init?.method,'PATCH');
     assert.deepEqual(JSON.parse(String(init?.body)),{expected_version:1,customer_account:null});
     assert.equal(new Headers(init?.headers).get('Idempotency-Key'),'example-clear-key');

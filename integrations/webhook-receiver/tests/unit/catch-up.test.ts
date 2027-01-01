@@ -136,7 +136,7 @@ test('a resend reuses its saved idempotency key when the answer was lost, and ge
 
 test('test events preserve the SDK pending attempt status and numeric counters',async()=>{
   const payload={webhook_event_id:'whev_example',webhook_delivery_id:'wdel_example',webhook_delivery_attempt_id:'watt_example',attempt_number:1,attempt_status:'pending',delivery_status:'pending',delivery_trigger:'test_event',duration_milliseconds:0};
-  const client=new Flint({apiKey:'flint_test_unit',baseUrl:'https://api.staging.withflintpay.com',fetch:async(input,init)=>{
+  const client=new Flint({apiKey:'flint_test_unit',baseUrl:'https://api.staging.withflintpay.com',fetch: async(input,init)=>{
     const request=new Request(input,init);assert.equal(new URL(request.url).pathname,'/v1/webhook-endpoints/whep_example/test-events');
     assert.ok(request.headers.get('idempotency-key'));return Response.json({request_id:'req_example',data:payload});
   }});

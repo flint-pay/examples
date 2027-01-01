@@ -38,7 +38,7 @@ test('invoice fixture creates a taxed order before drafting and replays interrup
   };
   const calls: { method: string; path: string; key: string | null; body: unknown }[] = [];
   let orderCreated = false, invoiceCreated = false, issueResponseLost = false;
-  const client = new Flint({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxRetries:0, fetch:async (input, init) => {
+  const client = new Flint({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxRetries:0, fetch: async (input, init) => {
     const path = new URL(String(input)).pathname, method = init!.method!, body = JSON.parse(String(init!.body)), key = new Headers(init!.headers).get('Idempotency-Key');
     calls.push({ method, path, key, body });
     const response = (data: Order | Invoice) => Response.json({ request_id: 'req_UNIT_FAKE', data }, { headers: { 'X-Request-Id': 'req_UNIT_FAKE' } });
@@ -99,7 +99,7 @@ test('invoice fixtures use card by default and request only the explicit provide
     };
     const invoiceFixture: Invoice = {idempotency_key:null,placing_checkout_session_id:null,settlement_amounts:{credited_money:zero,currently_due_money:zero,late_fee_money:zero,net_collected_money:{amount:0,currency:'USD'},outstanding_money:total,paid_money:zero,refunded_money:zero,written_off_money:zero},pricing_amounts:{subtotal_money:total,total_money:total,discount_money:{amount:0,currency:'USD'},charge_money:{amount:0,currency:'USD'},requested_tip_money:{amount:0,currency:'USD'},tax_money:{amount:0,currency:'USD'},additive_tax_money:{amount:0,currency:'USD'},inclusive_tax_money:{amount:0,currency:'USD'}},created_at:'2000-01-01T00:00:00Z',updated_at:'2000-01-01T00:00:00Z',supported_actions:[], cc_emails: [], collection: { mode: 'buyer_initiated', payment_policy: { enabled_payment_options: ['card'] } }, external_reference_id: null, footer: null, memo: null,  payment_due: { type: 'date', due_date: '2000-01-15' }, po_number: null, recipient_email: null, reference: null, schedule_entries: [], scheduled_issue_at: null, service_date: null, subscription_id: null,   invoice_id: 'inv_UNIT_FAKE', order_id: order.order_id, merchant_id: config.pins.A.merchantId, status: 'draft', version: 1, collection_block_status: 'none',      refund_status: 'none', is_overdue: false, late_fees: [], reminders_paused: false };
     let policy: InvoicePaymentPolicy | undefined;
-    const client = new Flint({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxRetries:0, fetch:async (input, init) => {
+    const client = new Flint({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxRetries:0, fetch: async (input, init) => {
       const path = new URL(String(input)).pathname, body = JSON.parse(String(init!.body));
       assert.equal(init!.method, 'POST');
       assert.ok(new Headers(init!.headers).get('Idempotency-Key'));
@@ -374,7 +374,7 @@ test('challenge probe satisfies order tax and embedded checkout inputs through t
     tax: { enabled: true, mode: 'automatic', status: 'calculated',  },
   };
   const session: CheckoutSession = {completion_outcome:null,subscription_ids:[],can_apply_promotion_code:true,client_reference:null,created_at:'2000-01-01T00:00:00Z',custom_field_answers:[],merchant_id:'mer_UNIT_FAKE',supported_actions:[],updated_at:'2000-01-01T00:00:00Z', checkout_session_id: sessionId, order_id: orderId, status: 'open', surface: 'headless', page_origin: origin, payment_return_url: returnUrl, payments: { enabled_payment_options: ['card', 'affirm'] }, delivery_method_ids: [], delivery_selection_required: false, problems: [], is_in_recovery: false, type: 'order', version: 1 };
-  const client = new Flint({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxRetries:0, fetch:async (input, init) => {
+  const client = new Flint({ baseUrl: 'https://api.staging.withflintpay.com', apiKey: 'flint_test_PLACEHOLDER', maxRetries:0, fetch: async (input, init) => {
     const path = new URL(String(input)).pathname, method = init!.method!, headers = new Headers(init!.headers);
     const body = init!.body ? JSON.parse(String(init!.body)) : undefined;
     paths.push(`${method} ${path}`);

@@ -27,7 +27,7 @@ function fixture(){
 
 test('wrong SMS checks reject their attempts so a changed code can confirm under a fresh key',async()=>{
   const f=fixture();
-  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch:async(input,init)=>{
+  const client=new Flint({baseUrl:'https://sdk.example.invalid',maxRetries:0,fetch: async(input,init)=>{
     const request=new Request(input,init),body=await request.json() as {code:string};
     const wrong=body.code==='000000';
     const answer=wrong?flintErrorBody(400,'INVALID_REQUEST',{param:'code',code:'INVALID_VALUE'}):flintErrorBody(503,'SERVICE_UNAVAILABLE');
